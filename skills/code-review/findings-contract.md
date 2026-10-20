@@ -107,3 +107,43 @@ review conversations. On an open PR, readiness
 also requires a clean round ledger entry for the exact commit. Final merge readiness
 requires a full review. Historical schema-v1 reports remain valid for reading
 and rendering, but cannot authorize a merge.
+
+## Explicit local validation
+
+Repositories that require local validation can add `local_checks` to a version 2
+review. The reviewer must select the suites required for the current review and
+explain the authorized scope. This opt-in does not change the default hosted gate.
+
+```json
+{
+  "local_checks": {
+    "report": ".scratch/local-validation/run/report.json",
+    "sha256": "64-character SHA-256 of the report bytes",
+    "manifest": "scripts/local-validation-suites.json",
+    "suites": ["application"],
+    "reason": "Repository policy requires local application checks. Database rollout remains separately held."
+  }
+}
+```
+
+Paths resolve from the target checkout root. The report must stay inside that
+checkout, including symlink targets. DIRF reads the manifest from Git at the
+reviewed commit. The manifest maps suite names to ordered arrays of command
+argument arrays. DIRF never executes these commands.
+
+The report must contain `commit`, an empty `workingTree`, `passed: true`, valid
+`startedAt` and `completedAt` timestamps, and exactly the selected `suites`.
+Each suite needs its `name`, `status: "passed"`, and ordered `checks`. Every check
+must match its manifest command and contain `status: "passed"` and `exitCode: 0`.
+The report hash and commit must match the review. Missing, changed, failed, or
+incomplete evidence blocks readiness.
+
+`validate` and `render` validate artifact structure. Only `ready` reads the local
+report and verifies live GitHub state. Existing hosted checks and commit statuses
+must still pass. Review threads, clean checkout, PR head, base, and merge checks
+remain required. Readiness names selected and excluded suites. A passing local
+review does not authorize deployment, database migrations, or omitted suites.
+
+This is reviewer-supplied evidence, like the review itself. The hash binds report
+bytes; it is not a signature or independent proof that commands ran. Reviewers
+must inspect the validation runner and retain its original report and logs.

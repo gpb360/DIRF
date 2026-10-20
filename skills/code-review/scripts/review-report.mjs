@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, win32 } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { validateLocalChecks, verifyLocalChecks } from "./local-checks.mjs";
 
 export const REVIEW_AXES = [
   "spec",
@@ -207,6 +208,7 @@ export function validateReview(review) {
   }
   if (Object.hasOwn(review, "verdict")) errors.push("verdict is derived and must not be stored in the artifact");
 
+  if (Object.hasOwn(review, "local_checks")) errors.push(...validateLocalChecks(review.local_checks, review.schema_version));
   if (errors.length > 0) throw new ReviewValidationError(errors);
   return review;
 }
@@ -509,7 +511,7 @@ function ghJson(args, failureMessage) {
   }
 }
 
-export function liveGithubState(review, remoteHead, request = ghJson) {
+export function liveGithubState(review, remoteHead, request = ghJson, localChecks = {}) {
   if (/^file:/i.test(String(review.target.repository || "").trim())) return { live_checks_skipped: true };
   const parts = normalizeRepository(review.target.repository).split("/");
   const qualified = /^(?:[a-z][a-z0-9+.-]*:\/\/|git@)/i.test(String(review.target.repository).trim());
@@ -520,8 +522,9 @@ export function liveGithubState(review, remoteHead, request = ghJson) {
     throw new Error("DIRF could not identify a GitHub repository and commit for live verification.");
   }
   const repository = parts.join("/");
-  const runs = readAllCheckRuns({ hostname, repository, remoteHead, request });
-  if (!allRequiredCheckRunsPassed({ runs, hostname, repository, remoteHead, request })) {
+  const allowEmpty = localChecks.local_checks_passed === true;
+  const runs = readAllCheckRuns({ hostname, repository, remoteHead, request, allowEmpty });
+  if (!allRequiredCheckRunsPassed({ runs, hostname, repository, remoteHead, request, allowEmpty })) {
     throw new Error("DIRF could not verify that all live pull-request checks passed.");
   }
   const statuses = readAllCommitStatuses({ hostname, repository, remoteHead, request });
@@ -540,7 +543,7 @@ export function liveGithubState(review, remoteHead, request = ghJson) {
   return { live_checks_passed: true, live_unresolved_threads: 0 };
 }
 
-function readAllCheckRuns({ hostname, repository, remoteHead, request }) {
+function readAllCheckRuns({ hostname, repository, remoteHead, request, allowEmpty = false }) {
   const runs = [];
   let expectedTotal = null;
   let page = 1;
@@ -550,9 +553,10 @@ function readAllCheckRuns({ hostname, repository, remoteHead, request }) {
       : `repos/${repository}/commits/${remoteHead}/check-runs?per_page=${CHECK_RUN_PAGE_SIZE}&filter=all&page=${page}`;
     const checks = request(["--hostname", hostname, pageQuery], "DIRF could not read live pull-request checks from GitHub.");
     const pageRuns = Array.isArray(checks?.check_runs) ? checks.check_runs : null;
-    if (!Number.isInteger(checks?.total_count) || checks.total_count < 1 || !pageRuns) {
+    if (!Number.isInteger(checks?.total_count) || checks.total_count < 0 || !pageRuns) {
       throw new Error("DIRF could not verify that all live pull-request checks passed.");
     }
+    if (allowEmpty && page === 1 && checks.total_count === 0 && pageRuns.length === 0) return [];
     if (expectedTotal === null) expectedTotal = checks.total_count;
     if (checks.total_count !== expectedTotal || pageRuns.length === 0 || runs.length + pageRuns.length > expectedTotal) {
       throw new Error("DIRF could not verify that all live pull-request checks passed.");
@@ -739,7 +743,7 @@ function latestExternalChecks(runs) {
   return [...latestByIdentity.values()];
 }
 
-function allRequiredCheckRunsPassed({ runs, hostname, repository, remoteHead, request }) {
+function allRequiredCheckRunsPassed({ runs, hostname, repository, remoteHead, request, allowEmpty = false }) {
   const workflowExecutions = latestWorkflowChecks({ runs, hostname, repository, remoteHead, request });
   const externalChecks = latestExternalChecks(runs);
   if (!workflowExecutions || !externalChecks) return false;
@@ -754,7 +758,7 @@ function allRequiredCheckRunsPassed({ runs, hostname, repository, remoteHead, re
     if (run.status !== "completed" || run.conclusion !== "success") return false;
     requiredSuccesses += 1;
   }
-  return requiredSuccesses > 0;
+  return requiredSuccesses > 0 || allowEmpty;
 }
 
 function gitRun(args) {
@@ -799,7 +803,7 @@ function currentGitContext(review, io = {}) {
   const succeeds = io.gitSucceeds || gitSucceeds;
   const runGit = io.gitRun || gitRun;
   const pullRequest = io.pullRequest || githubPullRequest;
-  const liveState = io.liveGithubState || liveGithubState;
+  const liveState = io.liveGithubState || ((review, head, local) => liveGithubState(review, head, io.githubRequest || ghJson, local));
   let remotePrHead = "";
   let remoteMergeHead = "";
   const prHeadRef = `refs/pull/${review.target.pr_number}/head`;
@@ -886,6 +890,7 @@ function currentGitContext(review, io = {}) {
   if (prState === "open") {
     try { changedFiles = readChangedFiles(base, currentHead, { output }); } catch { /* reported below */ }
   }
+  const localChecks = verifyLocalChecks(review, output);
   return {
     current_head: currentHead,
     remote_pr_head: remotePrHead,
@@ -898,7 +903,8 @@ function currentGitContext(review, io = {}) {
     merge_commit: remoteMergeHead,
     merge_commit_is_ancestor: prState === "open" || mergeCommitIsAncestor,
     ...(prState === "open" ? { changed_files: changedFiles } : {}),
-    ...(prState === "open" ? liveState(review, remotePrHead) : {}),
+    ...localChecks,
+    ...(prState === "open" ? liveState(review, remotePrHead, localChecks) : {}),
   };
 }
 
@@ -923,7 +929,10 @@ export function run(argv, io = {}) {
     if (context.pr_state === "merged") {
       return `Verified: the review matches merged PR #${review.target.pr_number} at ${context.current_head.slice(0, 12)} with merge commit ${context.merge_commit.slice(0, 12)}.`;
     }
-    return `Ready: no review issues remain, all required checks passed, and the review matches live PR #${review.target.pr_number} at ${context.current_head.slice(0, 12)}.`;
+    const scope = context.local_checks_passed
+      ? ` Verified local suites: ${context.local_suites.join(", ")} (${context.local_check_count} checks). Excluded suites: ${context.local_excluded_suites.join(", ") || "none"}. This does not authorize deployment or database migrations.`
+      : "";
+    return `Ready: no review issues remain, all required checks passed, and the review matches live PR #${review.target.pr_number} at ${context.current_head.slice(0, 12)}.${scope}`;
   }
   return renderReview(review);
 }
