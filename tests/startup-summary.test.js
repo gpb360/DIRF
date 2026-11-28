@@ -46,7 +46,9 @@ function fixture(t) {
     return attempt;
   };
   const run = (args = [], cwd = root) => {
-    const env = { ...process.env, DIRF_HOME: home };
+    // The sync check adds a line when the checkout running these tests is
+    // behind its origin/main. sync.test.js covers that line.
+    const env = { ...process.env, DIRF_HOME: home, DIRF_SYNC_CHECK: "0" };
     delete env.DIRF_ORCHESTRATOR_TOKEN;
     return spawnSync(process.execPath, [CLI, "state", "active", ...args], { cwd, env,
       encoding: "utf8", timeout: 30000, windowsHide: true });
