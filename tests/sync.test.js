@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { branchMatchesAttemptName } from "../src/board.js";
@@ -207,4 +208,31 @@ test("cliFreshness reports a CLI checkout behind its local origin/main", () => {
   const installed = join(repo, "node_modules", "dirf");
   mkdirSync(installed, { recursive: true });
   assert.equal(cliFreshness(installed), null);
+});
+
+test("the state active sync check reads each attempt a fixed number of times", () => {
+  const f = fixture();
+  const ids = ["wine-filters", "cheese-sort", "bread-search", "olive-export"].map((name) => plannedAttempt(f, name));
+  const slug = deriveSlug(f.dir);
+  const reads = new Map();
+  const read = fs.readFileSync;
+  const saved = process.env.DIRF_HOME;
+  process.env.DIRF_HOME = f.home;
+  fs.readFileSync = function (path, ...rest) {
+    const key = String(path);
+    if (key.endsWith("attempt.json")) reads.set(key, (reads.get(key) || 0) + 1);
+    return read.call(this, path, ...rest);
+  };
+  syncBuiltinESMExports();
+  try {
+    syncHint(slug, { checkout: f.dir, gh: () => "[]", cli: null, env: {} });
+  } finally {
+    fs.readFileSync = read;
+    syncBuiltinESMExports();
+    if (saved === undefined) delete process.env.DIRF_HOME; else process.env.DIRF_HOME = saved;
+  }
+  assert.equal(reads.size, ids.length);
+  // Twice: the board lists the attempts, and so does the search for recorded
+  // PR numbers. A lookup per attempt would add one read for every attempt.
+  assert.deepEqual([...new Set(reads.values())], [2]);
 });
