@@ -13,7 +13,7 @@ import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyCleanup, boardSnapshot, cleanupPlan, defaultGh, handoffPullRequests } from "./board.js";
-import { listAttempts, readAttemptHandoff, readHandoff } from "./state.js";
+import { listAttempts, readAttemptHandoffFile, readHandoff } from "./state.js";
 
 const DAY_MS = 86_400_000;
 const DEFAULT_SINCE_DAYS = 30;
@@ -53,7 +53,8 @@ function recordedPullRequests(slug) {
   try { attempts = listAttempts(slug); } catch { attempts = []; }
   for (const attempt of attempts) {
     for (const pr of attempt.closure?.prs || []) numbers.add(Number(pr.number));
-    try { add(handoffPullRequests(readAttemptHandoff(slug, attempt.id))); } catch { /* unreadable handoff */ }
+    // The attempt is already in hand: looking it up again lists every attempt.
+    try { add(handoffPullRequests(readAttemptHandoffFile(slug, attempt.id))); } catch { /* unreadable handoff */ }
   }
   try { add(handoffPullRequests(readHandoff(slug))); } catch { /* no project handoff */ }
   return numbers;
