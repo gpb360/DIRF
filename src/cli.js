@@ -593,8 +593,17 @@ async function cmdLearn(args) {
       agent_action: "continue_to_decision_gate",
       next: `dirf resume ${attempt.id} --path ${JSON.stringify(target)}`,
     };
+    // A resume here is refused while another attempt owns the checkout, so say
+    // who owns it and where the review can start instead.
+    const owners = attemptResponsibility(slug, checkoutRoot(target)).attempts.map((owner) => owner.id);
+    let status = "Continuing review unless a decision is needed.";
+    if (owners.length) {
+      status = `Checkout is owned by ${owners.join(", ")}. Run dirf resume ${attempt.id} from another worktree of this project to start the review.`;
+      result.checkout_owner = owners[0];
+      result.next = status;
+    }
     if (args.json) console.log(JSON.stringify(result, null, 2));
-    else console.log("DIRF source saved; repo unchanged. Continuing review unless a decision is needed.");
+    else console.log(`DIRF source saved as ${attempt.id}; repo unchanged. ${status}`);
   } catch (error) {
     updateAttemptLifecycle(slug, attempt.id, "block", { reason: `Learning intake failed: ${error.message}` });
     throw error;

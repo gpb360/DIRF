@@ -83,7 +83,28 @@ test("dirf learn reports its safe continuation in one plain-English line", () =>
     "--path", root, "--name", "plain-status",
   ], root, home);
 
-  assert.equal(output.trim(), "DIRF source saved; repo unchanged. Continuing review unless a decision is needed.");
+  assert.match(output.trim(), /^DIRF source saved as \d{8}T\d{9}Z-plain-status; repo unchanged\. Continuing review unless a decision is needed\.$/);
+});
+
+test("dirf learn names the owner when another attempt owns the checkout", () => {
+  const root = mkdtempSync(join(tmpdir(), "dirf-cli-project-"));
+  const home = mkdtempSync(join(tmpdir(), "dirf-cli-home-"));
+  execFileSync("git", ["init", "-q"], { cwd: root, timeout: TIMEOUT });
+  run(["setup", root], root, home);
+  const owner = JSON.parse(run(["learn", "First source.", "--path", root, "--name", "owner", "--json"], root, home));
+  run(["resume", owner.attempt, "--path", root, "--json"], root, home);
+
+  const plain = run(["learn", "Second source.", "--path", root, "--name", "second"], root, home).trim();
+  assert.equal(plain.split("\n").length, 1);
+  assert.match(plain, /^DIRF source saved as \d{8}T\d{9}Z-second; repo unchanged\. /);
+  assert.ok(plain.includes(`Checkout is owned by ${owner.attempt}`));
+  assert.doesNotMatch(plain, /Continuing review/);
+
+  const result = JSON.parse(run(["learn", "Third source.", "--path", root, "--name", "third", "--json"], root, home));
+  assert.equal(result.checkout_owner, owner.attempt);
+  assert.ok(result.next.includes(owner.attempt));
+  assert.ok(result.next.includes(`dirf resume ${result.attempt}`));
+  assert.doesNotMatch(result.next, /^dirf resume /);
 });
 
 test("dirf learn requires an accepted recommendation and human decision before implementation", () => {
