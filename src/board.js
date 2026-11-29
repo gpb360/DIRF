@@ -17,7 +17,14 @@ import {
   storeAttemptDir,
   updateAttemptLifecycle,
 } from "./state.js";
-import { blockingFindings, deriveVerdict, normalizeRepository, validateReview } from "../skills/code-review/scripts/review-report.mjs";
+import {
+  blockingFindings,
+  deriveVerdict,
+  filesMissingFromWalkthrough,
+  normalizeRepository,
+  readChangedFiles,
+  validateReview,
+} from "../skills/code-review/scripts/review-report.mjs";
 
 const DAY_MS = 86_400_000;
 const OPEN_STATES = new Set(["planned", "in_progress", "blocked"]);
@@ -171,7 +178,9 @@ export function reviewCandidatePaths(prNumber, { checkouts = [], attemptFolders 
 
 // The newest valid review for this PR, preferring one taken at the PR's
 // current head. A review of an older head is reported but never qualifies.
-export function latestReview(prNumber, headSha, locations, { slug = null } = {}) {
+// `changedFiles(base, head)` lists the files the review's range changes, or
+// returns null when Git cannot list them.
+export function latestReview(prNumber, headSha, locations, { slug = null, changedFiles = () => null } = {}) {
   const head = String(headSha || "").toLowerCase();
   const reviews = [];
   for (const path of reviewCandidatePaths(prNumber, locations)) {
@@ -203,6 +212,10 @@ export function latestReview(prNumber, headSha, locations, { slug = null } = {})
     // The same round-ledger rule `dirf review ready` enforces.
     try { assertReviewRoundRecorded(slug, chosen.review); ledgerReady = true; } catch { ledgerReady = false; }
   }
+  // The walkthrough-coverage rule `dirf review ready` enforces. null: Git
+  // could not list the changed files, which is not proof of coverage.
+  const changed = changedFiles(chosen.review.target.base_sha.toLowerCase(), chosen.review.target.head_sha.toLowerCase());
+  const missingFiles = Array.isArray(changed) ? filesMissingFromWalkthrough(chosen.review, changed) : null;
   return {
     path: chosen.path,
     head_sha: chosen.review.target.head_sha.toLowerCase(),
@@ -217,6 +230,7 @@ export function latestReview(prNumber, headSha, locations, { slug = null } = {})
     confidence: { quality: chosen.review.confidence.quality, evidence: chosen.review.confidence.evidence },
     ledger_action: ledger,
     ledger_ready: ledgerReady,
+    walkthrough_missing_files: missingFiles,
     reviewed_at: new Date(chosen.mtime).toISOString(),
   };
 }
@@ -291,9 +305,20 @@ function defaultMergeBase(checkout) {
   };
 }
 
+function defaultChangedFiles(checkout) {
+  return (base, head) => {
+    try {
+      return readChangedFiles(base, head, { cwd: checkout });
+    } catch {
+      return null;
+    }
+  };
+}
+
 // The same review rules `dirf review ready` applies before a merge request:
 // a schema v2 full review of this repository, at the PR head, against the
-// PR's current merge base, with no findings and a PASS verdict.
+// PR's current merge base, with no findings, a PASS verdict, and every
+// changed file in the walkthrough.
 function reviewMergeReasons(review, { headSha, origin, mergeBase }) {
   const reasons = [];
   if (review.head_sha !== headSha) reasons.push("review is not at the current head");
@@ -308,6 +333,8 @@ function reviewMergeReasons(review, { headSha, origin, mergeBase }) {
   else if (normalizeRepository(review.repository) !== normalizeRepository(origin)) reasons.push("review names a different repository");
   if (!mergeBase || mergeBase !== review.base_sha) reasons.push("review base does not match the PR merge base");
   if (!review.ledger_ready) reasons.push("no clean review round recorded for this head (dirf review trigger)");
+  if (review.walkthrough_missing_files === null) reasons.push("changed files could not be read to check the walkthrough");
+  else if (review.walkthrough_missing_files.length > 0) reasons.push(`${review.walkthrough_missing_files.length} changed file(s) not in the review walkthrough`);
   return reasons;
 }
 
@@ -360,7 +387,7 @@ export function branchMatchesAttemptName(branch, name) {
   return leaf === attemptName || (attemptName.startsWith("build-") && leaf === attemptName.slice("build-".length));
 }
 
-export function boardSnapshot(slug, { checkout, now = new Date(), gh = defaultGh, includeClosedPrs = true, requireOrigin = true, lookupMissing = includeClosedPrs, mergeBase, nameLinks = false, closedPrLimit = CLOSED_PR_LIST_LIMIT } = {}) {
+export function boardSnapshot(slug, { checkout, now = new Date(), gh = defaultGh, includeClosedPrs = true, requireOrigin = true, lookupMissing = includeClosedPrs, mergeBase, changedFiles, nameLinks = false, closedPrLimit = CLOSED_PR_LIST_LIMIT } = {}) {
   const work = projectWorkSnapshot(slug, now);
   const staleDays = staleAttemptDays();
   const openAttempts = work.attempts.filter((attempt) => attempt.tracked && OPEN_STATES.has(attempt.lifecycle_status));
@@ -373,8 +400,9 @@ export function boardSnapshot(slug, { checkout, now = new Date(), gh = defaultGh
   const viewContext = { origin, mergeBase: mergeBase || (base ? defaultMergeBase(base) : () => null) };
   const checkouts = [...new Set([base, work.project.main_path, ...openAttempts.map((attempt) => attempt.worktree_path)]
     .filter((path) => path && existsSync(path)))];
+  const reviewChangedFiles = changedFiles || (base ? defaultChangedFiles(base) : () => null);
   const reviewFor = (pr, attemptFolders) => pr.state === "OPEN"
-    ? latestReview(pr.number, pr.headRefOid, { checkouts, attemptFolders }, { slug })
+    ? latestReview(pr.number, pr.headRefOid, { checkouts, attemptFolders }, { slug, changedFiles: reviewChangedFiles })
     : null;
 
   const linked = openAttempts.map((attempt) => {
@@ -599,13 +627,16 @@ function closeNote(action) {
 // Apply with per-item confirmation. `ask(question)` resolves to the answer
 // text. With `yes`, merges and closes are accepted and stale attempts are kept:
 // a stale attempt needs a person to choose between close and abandon.
-function reviewStillPasses(slug, action) {
+function reviewStillPasses(slug, action, changedFiles) {
   try {
     const review = JSON.parse(readFileSync(action.review_path, "utf8"));
     validateReview(review);
     assertReviewRoundRecorded(slug, review);
-    return review.schema_version === 2 && review.target.mode === "full" && review.findings.length === 0
-      && review.target.head_sha.toLowerCase() === action.head_sha && deriveVerdict(review) === "PASS";
+    if (!(review.schema_version === 2 && review.target.mode === "full" && review.findings.length === 0
+      && review.target.head_sha.toLowerCase() === action.head_sha && deriveVerdict(review) === "PASS")) return false;
+    // An unreadable changed-file list is not proof the walkthrough covers it.
+    const changed = changedFiles(review.target.base_sha.toLowerCase(), review.target.head_sha.toLowerCase());
+    return Array.isArray(changed) && filesMissingFromWalkthrough(review, changed).length === 0;
   } catch {
     return false;
   }
@@ -626,7 +657,7 @@ function liveThreadsResolved(ghJson, prNumber) {
   }
 }
 
-export async function applyCleanup(slug, actions, { checkout, gh = defaultGh, ask, yes = false, authorityToken, log = console.log, now = new Date() } = {}) {
+export async function applyCleanup(slug, actions, { checkout, gh = defaultGh, ask, yes = false, authorityToken, log = console.log, now = new Date(), changedFiles = checkout ? defaultChangedFiles(checkout) : () => null } = {}) {
   const results = [];
   const merged = new Map();
   const ghJson = (args) => JSON.parse(gh(args, { cwd: checkout }));
@@ -642,7 +673,7 @@ export async function applyCleanup(slug, actions, { checkout, gh = defaultGh, as
         if (live.state !== "OPEN" || String(live.headRefOid).toLowerCase() !== action.head_sha || live.isDraft
           || String(live.baseRefOid || "").toLowerCase() !== action.base_ref_oid
           || live.mergeable !== "MERGEABLE" || BLOCKED_MERGE_STATES.has(live.mergeStateStatus)
-          || checkStatus(live.statusCheckRollup) !== "passing" || !reviewStillPasses(slug, action)
+          || checkStatus(live.statusCheckRollup) !== "passing" || !reviewStillPasses(slug, action, changedFiles)
           || !liveThreadsResolved(ghJson, action.pr)) {
           results.push({ ...action, result: "skipped", reason: "PR, review, or conversations no longer qualify" });
           log(`  PR #${action.pr}: skipped — PR, review, or conversations no longer qualify`);
@@ -709,12 +740,12 @@ export async function applyCleanup(slug, actions, { checkout, gh = defaultGh, as
 
 // Short "unfinished work" notice for build/plan/create. Never prompts, never
 // throws: a failure here must not stop new work from starting.
-export function unfinishedWorkNotice(slug, { checkout, gh = defaultGh, limit = 5, now = new Date(), requireOrigin = true, mergeBase } = {}) {
+export function unfinishedWorkNotice(slug, { checkout, gh = defaultGh, limit = 5, now = new Date(), requireOrigin = true, mergeBase, changedFiles } = {}) {
   let board;
   try {
     // One open-PR list with a short timeout: the notice must not slow new work.
     const quickGh = (args, options = {}) => gh(args, { ...options, timeout: NOTICE_GH_TIMEOUT_MS });
-    board = boardSnapshot(slug, { checkout, gh: quickGh, now, includeClosedPrs: false, lookupMissing: false, requireOrigin, mergeBase });
+    board = boardSnapshot(slug, { checkout, gh: quickGh, now, includeClosedPrs: false, lookupMissing: false, requireOrigin, mergeBase, changedFiles });
   } catch {
     return null;
   }

@@ -259,6 +259,20 @@ export function normalizeRepository(value) {
   return normalized.replace(/^\/+|\/+$/g, "").toLowerCase();
 }
 
+// Changed files the review walkthrough leaves out. A walkthrough path written
+// with Windows separators names the same file as Git's forward-slash path.
+export function filesMissingFromWalkthrough(review, changedFiles) {
+  const listed = new Set(review.walkthrough.flatMap(({ files }) => files.map((file) => file.replaceAll("\\", "/"))));
+  return changedFiles.filter((file) => !listed.has(file));
+}
+
+// The files a pull request changes, as Git names them. The NUL-separated list
+// is read untrimmed because a path may start with a space. Throws when Git
+// cannot list them.
+export function readChangedFiles(base, head, { cwd, output = gitOutput } = {}) {
+  return output(["diff", "--name-only", "-z", `${base}...${head}`], { cwd, trim: false }).split("\0").filter(Boolean);
+}
+
 export function assertReviewReady(review, gitContext) {
   validateReview(review);
   if (review.schema_version !== 2) throw new Error("Merge readiness requires a schema version 2 review. Historical version 1 reports remain readable.");
@@ -297,8 +311,7 @@ export function assertReviewReady(review, gitContext) {
       throw new Error("DIRF could not read the files changed by the pull request, so it cannot confirm the walkthrough covers them.");
     }
     if (Array.isArray(gitContext.changed_files)) {
-      const listed = new Set(review.walkthrough.flatMap(({ files }) => files.map((file) => file.replaceAll("\\", "/"))));
-      const missing = gitContext.changed_files.filter((file) => !listed.has(file));
+      const missing = filesMissingFromWalkthrough(review, gitContext.changed_files);
       if (missing.length > 0) {
         const more = missing.length > 5 ? ` and ${missing.length - 5} more` : "";
         throw new Error(`${missing.length} changed file${missing.length === 1 ? " is" : "s are"} not in the review walkthrough: ${missing.slice(0, 5).join(", ")}${more}. Review each file and add it to a walkthrough area, or classify it as mechanical.`);
@@ -450,8 +463,9 @@ function usage() {
   return "Usage: node skills/code-review/scripts/review-report.mjs <validate|render|ready> <review.json>";
 }
 
-function gitOutput(args) {
-  return execFileSync("git", args, { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim();
+function gitOutput(args, { cwd, trim = true } = {}) {
+  const raw = execFileSync("git", cwd ? ["-C", cwd, ...args] : args, { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+  return trim ? raw.trim() : raw;
 }
 
 function gitSucceeds(args) {
@@ -849,7 +863,7 @@ function currentGitContext(review, io = {}) {
   // null means Git could not list the files; assertReviewReady reports it.
   let changedFiles = null;
   if (prState === "open") {
-    try { changedFiles = output(["diff", "--name-only", "-z", `${base}...${currentHead}`]).split("\0").filter(Boolean); } catch { /* reported below */ }
+    try { changedFiles = readChangedFiles(base, currentHead, { output }); } catch { /* reported below */ }
   }
   return {
     current_head: currentHead,

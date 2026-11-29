@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import {
   deriveGrade,
   deriveVerdict,
   priorityCounts,
+  readChangedFiles,
   renderReview,
   run,
   validateReview,
@@ -364,6 +366,49 @@ test("dirf review ready reads the changed files from Git and names a file the wa
   assert.match(run(["ready", reviewPath], io), /^Ready:/);
   outputs.delete(`diff --name-only -z ${SHA_A}...${SHA_B}`);
   assert.throws(() => run(["ready", reviewPath], io), /could not read the files changed/i);
+});
+
+test("dirf review ready keeps a leading space in the first changed path", () => {
+  const reviewPath = join(mkdtempSync(join(tmpdir(), "dirf-coverage-space-")), "review.json");
+  writeFileSync(reviewPath, JSON.stringify(artifact({
+    walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: [" notes.md", "src/store.js"] }],
+  })));
+  const outputs = new Map([
+    ["ls-remote --exit-code origin refs/pull/42/head", `${SHA_B}\trefs/pull/42/head`],
+    ["ls-remote origin refs/pull/42/merge", `${SHA_C}\trefs/pull/42/merge`],
+    ["rev-parse HEAD", SHA_B],
+    [`rev-list --parents -n 1 ${SHA_C}`, `${SHA_C} ${SHA_A} ${SHA_B}`],
+    [`merge-base ${SHA_A} ${SHA_B}`, SHA_A],
+    ["remote get-url origin", artifact().target.repository],
+    ["status --porcelain --untracked-files=all", ""],
+    [`diff --name-only -z ${SHA_A}...${SHA_B}`, " notes.md\0src/store.js\0"],
+  ]);
+  // Trims the way the real Git reader does unless the caller asks it not to.
+  const io = {
+    gitOutput: (args, { trim = true } = {}) => {
+      const command = args.join(" ");
+      if (!outputs.has(command)) throw new Error(`unexpected git command: ${command}`);
+      return trim ? outputs.get(command).trim() : outputs.get(command);
+    },
+    gitSucceeds: () => true,
+    pullRequest: () => ({ state: "OPEN" }),
+    liveGithubState: () => ({ live_checks_passed: true, live_unresolved_threads: 0 }),
+  };
+  assert.match(run(["ready", reviewPath], io), /^Ready:/);
+});
+
+test("readChangedFiles reads Git's NUL-separated list without trimming a path", () => {
+  const repo = mkdtempSync(join(tmpdir(), "dirf-changed-files-"));
+  const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "--allow-empty", "-q", "-m", "base");
+  const base = git("rev-parse", "HEAD");
+  for (const name of [" lead.md", "b.js", "ü dir.js"]) writeFileSync(join(repo, name), "x\n");
+  git("add", "-A");
+  git("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "head");
+  const head = git("rev-parse", "HEAD");
+  assert.deepEqual(readChangedFiles(base, head, { cwd: repo }), [" lead.md", "b.js", "ü dir.js"]);
+  assert.throws(() => readChangedFiles(base, "0".repeat(40), { cwd: repo }));
 });
 
 test("readiness rejects the wrong repository, invalid base, stale live PR, and failed verification", () => {
