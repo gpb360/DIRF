@@ -46,7 +46,9 @@ function fixture(t) {
     return attempt;
   };
   const run = (args = [], cwd = root) => {
-    const env = { ...process.env, DIRF_HOME: home };
+    // The sync check adds a line when the checkout running these tests is
+    // behind its origin/main. sync.test.js covers that line.
+    const env = { ...process.env, DIRF_HOME: home, DIRF_SYNC_CHECK: "0" };
     delete env.DIRF_ORCHESTRATOR_TOKEN;
     return spawnSync(process.execPath, [CLI, "state", "active", ...args], { cwd, env,
       encoding: "utf8", timeout: 30000, windowsHide: true });
@@ -279,4 +281,53 @@ test("printed continuation retains an explicitly queried checkout from another w
   assert.equal(next.attempt.id, owner.id);
   assert.equal(next.unresolved_work.offset, 5);
   assert.deepEqual(snapshot(f.home), before);
+});
+
+// Every session start runs this command. The preload counts what one run costs.
+const COUNT_IO = `
+const cp = require("node:child_process");
+const fs = require("node:fs");
+const { syncBuiltinESMExports } = require("node:module");
+const counts = { git: 0, reads: {} };
+const spawn = cp.execFileSync;
+cp.execFileSync = function (command, ...rest) { if (command === "git") counts.git++; return spawn.call(this, command, ...rest); };
+const read = fs.readFileSync;
+fs.readFileSync = function (path, ...rest) {
+  const key = String(path);
+  if (key.endsWith("attempt.json")) counts.reads[key] = (counts.reads[key] || 0) + 1;
+  return read.call(this, path, ...rest);
+};
+syncBuiltinESMExports();
+process.on("exit", () => fs.writeFileSync(process.env.COUNT_IO_OUT, JSON.stringify(counts)));
+`;
+
+test("startup asks git once and reads each attempt once plus one closing check", t => {
+  const f = fixture(t);
+  f.add("owner", { state: "in_progress", owner: f.root, gates: { verify: { kind: "decision" } } });
+  for (let i = 0; i < 4; i++) f.add(`blocked-${i}`, { state: "blocked" });
+  const preload = join(f.home, "count-io.cjs");
+  const out = join(f.home, "count-io.json");
+  writeFileSync(preload, COUNT_IO);
+  const expected = f.run(["--hook"]).stdout;
+  // The sync check has its own costs; sync.test.js covers them.
+  const env = { ...process.env, DIRF_HOME: f.home, DIRF_SYNC_CHECK: "0", COUNT_IO_OUT: out };
+  delete env.DIRF_ORCHESTRATOR_TOKEN;
+  const result = spawnSync(process.execPath, ["--require", preload, CLI, "state", "active", "--hook"],
+    { cwd: f.root, env, encoding: "utf8", timeout: 30000, windowsHide: true });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, expected);
+  const counts = JSON.parse(readFileSync(out, "utf8"));
+  assert.equal(counts.git, 1);
+  assert.equal(Object.keys(counts.reads).length, 5);
+  assert.deepEqual([...new Set(Object.values(counts.reads))], [2]);
+});
+
+test("startup outside a work tree falls back to the path it was given", t => {
+  const f = fixture(t);
+  const inside = join(f.root, ".git");
+  const result = f.json(["--path", inside]);
+  assert.equal(result.state, "idle");
+  assert.equal(result.configured, true);
+  assert.equal(result.project, f.slug);
+  assert.equal(result.checkout, inside);
 });

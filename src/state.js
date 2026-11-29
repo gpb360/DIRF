@@ -71,6 +71,20 @@ function gitCommonDir(targetPath) {
   }
 }
 
+// Common dir and checkout root from one git process. `--show-toplevel` fails
+// outside a work tree (a bare repository, inside .git), and git then exits
+// non-zero for the whole command, so that case asks for the common dir alone.
+export function gitLocation(targetPath) {
+  try {
+    const [common, toplevel] = execFileSync("git", ["-C", targetPath, "rev-parse", "--git-common-dir", "--show-toplevel"], {
+      encoding: "utf8", timeout: GIT_TIMEOUT, windowsHide: true,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).split(/\r?\n/).map((line) => line.trim());
+    if (common && toplevel) return { commonDir: isAbsolute(common) ? common : resolve(targetPath, common), toplevel };
+  } catch { /* not a work tree: fall through */ }
+  return { commonDir: gitCommonDir(targetPath), toplevel: null };
+}
+
 // The normalization contract (spec §4). MUST be deterministic and byte-stable.
 // Order: normalize separators -> absolute -> strip trailing slash -> resolve symlinks
 //        -> case-fold to lower case.
@@ -86,9 +100,12 @@ export function normalizeIdentityKey(rawKey) {
 
 // Identity key for a target path: git common-dir if git, else normalized abs path.
 export function identityKeyForPath(targetPath) {
-  const common = gitCommonDir(targetPath);
-  if (common) return normalizeIdentityKey(common);
-  return normalizeIdentityKey(targetPath);
+  return identityKeyFor(targetPath, gitCommonDir(targetPath));
+}
+
+// `common` is the git common dir already in hand, or null outside git.
+function identityKeyFor(targetPath, common) {
+  return normalizeIdentityKey(common || targetPath);
 }
 
 // Basename for the slug: main worktree's dir for git, cwd basename otherwise.
@@ -102,8 +119,7 @@ export function identityKeyForPath(targetPath) {
 // --git-common-dir` resolves to `<main>/.git`, so `dirname(common)` IS the
 // main worktree root — identical whether called from the main tree or a
 // worktree.
-function slugBasename(targetPath) {
-  const common = gitCommonDir(targetPath);
+function slugBasename(targetPath, common) {
   if (common) {
     const mainRoot = dirname(common);
     const name = basename(mainRoot.replace(/\\/g, "/"));
@@ -116,13 +132,15 @@ function safeBasename(name) {
   return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "project";
 }
 
-export function deriveSlug(targetPath) {
-  const key = identityKeyForPath(targetPath);
+// `commonDir` lets a caller that already asked git (gitLocation) skip a
+// second process: a string, or null outside git. Left out, git is asked once.
+export function deriveSlug(targetPath, { commonDir = gitCommonDir(targetPath) } = {}) {
+  const key = identityKeyFor(targetPath, commonDir);
   const linked = Object.values(readRegistry().projects)
     .find((project) => project.linked_checkouts?.some((checkout) => checkout.git_common_dir === key));
   if (linked) return linked.slug;
   const hash = createHash("sha1").update(key).digest("hex").slice(0, 8);
-  return `${safeBasename(slugBasename(targetPath))}-${hash}`;
+  return `${safeBasename(slugBasename(targetPath, commonDir))}-${hash}`;
 }
 
 function projectOwnsKey(project, key) {
@@ -225,8 +243,8 @@ export function registerProject(targetPath) {
   return { slug, isNew };
 }
 
-export function resolveProject(targetPath, { touch = true, migrate = true } = {}) {
-  const slug = deriveSlug(targetPath);
+export function resolveProject(targetPath, { touch = true, migrate = true, commonDir } = {}) {
+  const slug = deriveSlug(targetPath, commonDir === undefined ? {} : { commonDir });
   const registry = readRegistry();
   const existing = registry.projects[slug];
   if (existing) {
@@ -1159,6 +1177,17 @@ export function attemptSummary(slug, idOrName, options = {}) {
   if (typeof idOrName !== "string" || !idOrName.trim()) throw new Error("An explicit attempt identity is required for a summary");
   assertSummaryReadable(slug);
   const attempts = readAttempts(slug);
+  const summary = summarizeAttempt(slug, idOrName, options, attempts);
+  // Metadata changes invalidate the whole read rather than combining revisions.
+  assertSummaryReadable(slug);
+  if (!sameRecord(attempts, readAttempts(slug))) throw new Error("Summary source changed during the query. Retry from the first page.");
+  return summary;
+}
+
+// The summary of one attempt from a list the caller already read. The caller
+// owns the closing check that the list did not change during the query.
+function summarizeAttempt(slug, idOrName, options, attempts) {
+  if (typeof idOrName !== "string" || !idOrName.trim()) throw new Error("An explicit attempt identity is required for a summary");
   const attempt = resolveProgressAttempt(slug, idOrName, attempts);
   if (!["planned", "in_progress", "blocked", "abandoned", "done", "closed", "historical"].includes(attempt.status)) {
     throw new Error("Invalid stored attempt lifecycle state");
@@ -1248,9 +1277,6 @@ export function attemptSummary(slug, idOrName, options = {}) {
   }
   const complete = Boolean(mapping && plan && requirements.length && requirements.every(entry => entry.verification === "verified"));
   if (mapping && !complete) warn("evidence_unavailable", "Some requirements have unverified evidence. Inspect their requirement pages.");
-  // Metadata changes invalidate the whole read rather than combining revisions.
-  assertSummaryReadable(slug);
-  if (!sameRecord(attempts, readAttempts(slug))) throw new Error("Summary source changed during the query. Retry from the first page.");
   return { schema_version: 1, attempt: { id: attempt.id, lifecycle_state: attempt.status, current_phase: phase }, governing_plan: planRef,
     mapping: { status: mapping ? "present" : "mapping_missing", revision: mapping ? revision : null, detail_ref: detail("attempt.json") },
     requirements: { ...requirementPage, items: requirementPage.items.map(({ evidence_warnings, decision_valid, ...entry }) => entry) },
@@ -1264,7 +1290,8 @@ export function checkoutSummary(slug, checkout, options = {}) {
   assertSummaryReadable(slug);
   const attempts = readAttempts(slug);
   const responsibility = attemptResponsibility(slug, checkout, { attempts });
-  const summary = responsibility.attempt ? attemptSummary(slug, responsibility.attempt.id, options) : null;
+  // One read serves ownership and the summary; the check below covers both.
+  const summary = responsibility.attempt ? summarizeAttempt(slug, responsibility.attempt.id, options, attempts) : null;
   const unresolvedWork = summary?.unresolved_work || summaryPage(blockedWorkReferences(slug, attempts),
     options.unresolvedWorkCursor, slug, 0, "unresolved_work", null);
   assertSummaryReadable(slug);
@@ -1557,7 +1584,7 @@ export function readAttemptHandoff(slug, idOrName) {
 
 // Direct file read (no getAttempt lookup) — used by hot loops like
 // portfolioSnapshot where the attempt objects are already in hand.
-function readAttemptHandoffFile(slug, attemptId) {
+export function readAttemptHandoffFile(slug, attemptId) {
   const path = join(storeAttemptDir(slug, attemptId), "HANDOFF.md");
   return existsSync(path) ? readFileSync(path, "utf8") : null;
 }
