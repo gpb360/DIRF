@@ -210,6 +210,24 @@ test("cliFreshness reports a CLI checkout behind its local origin/main", () => {
   assert.equal(cliFreshness(installed), null);
 });
 
+test("the state active sync check names a DIRF CLI checkout behind origin/main", () => {
+  const f = fixture();
+  const slug = deriveSlug(f.dir);
+  const repo = join(tmpdir(), "dirf-cli");
+  const hint = (cli) => {
+    const saved = process.env.DIRF_HOME;
+    process.env.DIRF_HOME = f.home;
+    try {
+      return syncHint(slug, { checkout: f.dir, gh: () => "[]", cli, env: {} });
+    } finally {
+      if (saved === undefined) delete process.env.DIRF_HOME; else process.env.DIRF_HOME = saved;
+    }
+  };
+  assert.equal(hint({ repo, branch: "feat/old", behind: 1, ahead: 0, stale: true }),
+    `DIRF CLI: ${repo} is on feat/old, 1 commit(s) behind origin/main. Update it so every session runs current DIRF.`);
+  assert.equal(hint({ repo, branch: "main", behind: 0, ahead: 0, stale: false }), null);
+});
+
 test("the state active sync check reads each attempt a fixed number of times", () => {
   const f = fixture();
   const ids = ["wine-filters", "cheese-sort", "bread-search", "olive-export"].map((name) => plannedAttempt(f, name));
