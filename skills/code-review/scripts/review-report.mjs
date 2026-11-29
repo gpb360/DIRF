@@ -291,6 +291,19 @@ export function assertReviewReady(review, gitContext) {
     if (!SHA_PATTERN.test(gitContext.merge_commit || "") || gitContext.merge_commit_is_ancestor !== true) {
       throw new Error("DIRF could not verify a live merge commit for the open pull request.");
     }
+    // The walkthrough must account for every changed file. A context without
+    // the list (a caller that has no checkout) is not judged here.
+    if (gitContext.changed_files === null) {
+      throw new Error("DIRF could not read the files changed by the pull request, so it cannot confirm the walkthrough covers them.");
+    }
+    if (Array.isArray(gitContext.changed_files)) {
+      const listed = new Set(review.walkthrough.flatMap(({ files }) => files.map((file) => file.replaceAll("\\", "/"))));
+      const missing = gitContext.changed_files.filter((file) => !listed.has(file));
+      if (missing.length > 0) {
+        const more = missing.length > 5 ? ` and ${missing.length - 5} more` : "";
+        throw new Error(`${missing.length} changed file${missing.length === 1 ? " is" : "s are"} not in the review walkthrough: ${missing.slice(0, 5).join(", ")}${more}. Review each file and add it to a walkthrough area, or classify it as mechanical.`);
+      }
+    }
   }
   if (gitContext.pr_state === "merged" && (
     !SHA_PATTERN.test(gitContext.merge_commit || "")
@@ -833,6 +846,11 @@ function currentGitContext(review, io = {}) {
   }
   let currentMergeBase = "";
   try { currentMergeBase = output(["merge-base", remoteBaseHead, currentHead]); } catch { /* reported below */ }
+  // null means Git could not list the files; assertReviewReady reports it.
+  let changedFiles = null;
+  if (prState === "open") {
+    try { changedFiles = output(["diff", "--name-only", "-z", `${base}...${currentHead}`]).split("\0").filter(Boolean); } catch { /* reported below */ }
+  }
   return {
     current_head: currentHead,
     remote_pr_head: remotePrHead,
@@ -844,6 +862,7 @@ function currentGitContext(review, io = {}) {
     worktree_clean: prState === "open" ? output(["status", "--porcelain", "--untracked-files=all"]) === "" : undefined,
     merge_commit: remoteMergeHead,
     merge_commit_is_ancestor: prState === "open" || mergeCommitIsAncestor,
+    ...(prState === "open" ? { changed_files: changedFiles } : {}),
     ...(prState === "open" ? liveState(review, remotePrHead) : {}),
   };
 }

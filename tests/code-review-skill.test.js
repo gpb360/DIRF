@@ -287,6 +287,7 @@ test("open PR readiness reads worktree state and rejects missing or stale merge 
     [`merge-base ${SHA_A} ${SHA_B}`, SHA_A],
     ["remote get-url origin", artifact().target.repository],
     ["status --porcelain --untracked-files=all", ""],
+    [`diff --name-only -z ${SHA_A}...${SHA_B}`, "src/store.js\0"],
   ]);
   const io = {
     gitOutput: (args) => {
@@ -311,6 +312,58 @@ test("open PR readiness reads worktree state and rejects missing or stale merge 
   assert.throws(() => run(["ready", reviewPath], io), /head against its live merge commit/);
   outputs.set("ls-remote origin refs/pull/42/merge", "");
   assert.throws(() => run(["ready", reviewPath], io), /no live merge ref/);
+});
+
+test("open PR readiness requires every changed file in the walkthrough", () => {
+  assert.equal(assertReviewReady(artifact(), gitContext({ changed_files: ["src/store.js"] })).ready, true);
+  assert.throws(
+    () => assertReviewReady(artifact(), gitContext({ changed_files: ["src/store.js", "tests/store.test.js"] })),
+    /1 changed file is not in the review walkthrough: tests\/store\.test\.js\./,
+  );
+  const many = ["a.js", "b.js", "c.js", "d.js", "e.js", "f.js", "g.js"];
+  assert.throws(
+    () => assertReviewReady(artifact(), gitContext({ changed_files: ["src/store.js", ...many] })),
+    /7 changed files are not in the review walkthrough: a\.js, b\.js, c\.js, d\.js, e\.js and 2 more\./,
+  );
+  // A walkthrough path written with Windows separators names the same file.
+  const windowsPaths = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: ["src\\store.js"] }] });
+  assert.equal(assertReviewReady(windowsPaths, gitContext({ changed_files: ["src/store.js"] })).ready, true);
+  // Git could not list the files: that is not proof of coverage.
+  assert.throws(() => assertReviewReady(artifact(), gitContext({ changed_files: null })), /could not read the files changed/i);
+  // A merged PR keeps its historical proof.
+  assert.doesNotThrow(() => assertReviewReady(artifact(), gitContext({
+    pr_state: "merged", merge_commit: SHA_C, changed_files: ["src/store.js", "README.md"],
+  })));
+});
+
+test("dirf review ready reads the changed files from Git and names a file the walkthrough leaves out", () => {
+  const reviewPath = join(mkdtempSync(join(tmpdir(), "dirf-coverage-review-")), "review.json");
+  writeFileSync(reviewPath, JSON.stringify(artifact()));
+  const outputs = new Map([
+    ["ls-remote --exit-code origin refs/pull/42/head", `${SHA_B}\trefs/pull/42/head`],
+    ["ls-remote origin refs/pull/42/merge", `${SHA_C}\trefs/pull/42/merge`],
+    ["rev-parse HEAD", SHA_B],
+    [`rev-list --parents -n 1 ${SHA_C}`, `${SHA_C} ${SHA_A} ${SHA_B}`],
+    [`merge-base ${SHA_A} ${SHA_B}`, SHA_A],
+    ["remote get-url origin", artifact().target.repository],
+    ["status --porcelain --untracked-files=all", ""],
+    [`diff --name-only -z ${SHA_A}...${SHA_B}`, "README.md\0src/store.js\0"],
+  ]);
+  const io = {
+    gitOutput: (args) => {
+      const command = args.join(" ");
+      if (!outputs.has(command)) throw new Error(`unexpected git command: ${command}`);
+      return outputs.get(command);
+    },
+    gitSucceeds: () => true,
+    pullRequest: () => ({ state: "OPEN" }),
+    liveGithubState: () => ({ live_checks_passed: true, live_unresolved_threads: 0 }),
+  };
+  assert.throws(() => run(["ready", reviewPath], io), /1 changed file is not in the review walkthrough: README\.md\./);
+  outputs.set(`diff --name-only -z ${SHA_A}...${SHA_B}`, "src/store.js\0");
+  assert.match(run(["ready", reviewPath], io), /^Ready:/);
+  outputs.delete(`diff --name-only -z ${SHA_A}...${SHA_B}`);
+  assert.throws(() => run(["ready", reviewPath], io), /could not read the files changed/i);
 });
 
 test("readiness rejects the wrong repository, invalid base, stale live PR, and failed verification", () => {
