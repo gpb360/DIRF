@@ -128,7 +128,13 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   that `dirf review ready` refuses. At apply time cleanup also verifies the
   review's base against the PR's merge base and refuses when Git cannot
   compute it, so a review rewritten at the same head with a narrower base
-  cannot merge. The review workflow already required every
+  cannot merge. Both sides of the comparison share one normalization, so a
+  walkthrough entry can also name a file whose POSIX name contains a literal
+  backslash by its raw Git spelling. When two changed files differ only by
+  separator spelling (`src/a.js` and `src\a.js` are two files on a POSIX
+  checkout), normalization cannot tell them apart, and the commands refuse
+  instead of letting one walkthrough entry cover both. The review workflow
+  already required every
   changed file in the walkthrough; no command checked it. A merged PR keeps its
   historical proof, and the review file format is unchanged.
 - **Model attribution** — the workflow policy no longer forbids AI attribution.

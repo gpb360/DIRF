@@ -259,12 +259,32 @@ export function normalizeRepository(value) {
   return normalized.replace(/^\/+|\/+$/g, "").toLowerCase();
 }
 
-// Changed files the review walkthrough leaves out. A walkthrough path written
+// One normalization for both sides of the coverage comparison: a path written
 // with Windows separators or a leading ./ names the same file as Git's
-// forward-slash path.
+// forward-slash path, and a POSIX name that contains a literal backslash
+// (a\b.js, which Git's -z diff lists verbatim) matches its raw spelling.
+function normalizePathKey(file) {
+  return file.replaceAll("\\", "/").replace(/^(?:\.\/)+/, "");
+}
+
+// Changed files the review walkthrough leaves out. A walkthrough entry names a
+// changed file by its raw Git spelling, by Windows separators, or with a
+// leading ./. Throws when two distinct changed files share a normalized
+// spelling (`src/a.js` and `src\a.js` are two files on a POSIX checkout, and
+// one normalized walkthrough entry would silently cover both): the check
+// cannot verify coverage, so it refuses.
 export function filesMissingFromWalkthrough(review, changedFiles) {
-  const listed = new Set(review.walkthrough.flatMap(({ files }) => files.map((file) => file.replaceAll("\\", "/").replace(/^(?:\.\/)+/, ""))));
-  return changedFiles.filter((file) => !listed.has(file));
+  const listed = new Set(review.walkthrough.flatMap(({ files }) => files.map(normalizePathKey)));
+  const byKey = new Map();
+  for (const file of changedFiles) {
+    const key = normalizePathKey(file);
+    const first = byKey.get(key);
+    if (first === undefined) byKey.set(key, file);
+    else if (first !== file) {
+      throw new Error(`Two changed files normalize to the same path (${key}): ${first} and ${file}. No walkthrough spelling can prove coverage of each one, so the review refuses. Rename one of the files.`);
+    }
+  }
+  return changedFiles.filter((file) => !listed.has(normalizePathKey(file)));
 }
 
 // The files a pull request changes, as Git names them. The NUL-separated list

@@ -213,9 +213,15 @@ export function latestReview(prNumber, headSha, locations, { slug = null, change
     try { assertReviewRoundRecorded(slug, chosen.review); ledgerReady = true; } catch { ledgerReady = false; }
   }
   // The walkthrough-coverage rule `dirf review ready` enforces. null: Git
-  // could not list the changed files, which is not proof of coverage.
-  const changed = changedFiles(chosen.review.target.base_sha.toLowerCase(), chosen.review.target.head_sha.toLowerCase());
-  const missingFiles = Array.isArray(changed) ? filesMissingFromWalkthrough(chosen.review, changed) : null;
+  // could not list the changed files, or two changed files share a normalized
+  // spelling and the coverage check refuses — neither is proof of coverage.
+  let missingFiles = null;
+  try {
+    const changed = changedFiles(chosen.review.target.base_sha.toLowerCase(), chosen.review.target.head_sha.toLowerCase());
+    if (Array.isArray(changed)) missingFiles = filesMissingFromWalkthrough(chosen.review, changed);
+  } catch {
+    missingFiles = null;
+  }
   return {
     path: chosen.path,
     head_sha: chosen.review.target.head_sha.toLowerCase(),
@@ -333,7 +339,7 @@ function reviewMergeReasons(review, { headSha, origin, mergeBase }) {
   else if (normalizeRepository(review.repository) !== normalizeRepository(origin)) reasons.push("review names a different repository");
   if (!mergeBase || mergeBase !== review.base_sha) reasons.push("review base does not match the PR merge base");
   if (!review.ledger_ready) reasons.push("no clean review round recorded for this head (dirf review trigger)");
-  if (review.walkthrough_missing_files === null) reasons.push("changed files could not be read to check the walkthrough");
+  if (review.walkthrough_missing_files === null) reasons.push("changed files could not be checked against the walkthrough");
   else if (review.walkthrough_missing_files.length > 0) reasons.push(`${review.walkthrough_missing_files.length} changed file(s) not in the review walkthrough`);
   return reasons;
 }
@@ -639,7 +645,9 @@ function reviewStillPasses(slug, action, changedFiles, mergeBase) {
     // checks the same). A review rewritten at the same head with a narrower
     // base, or a base Git cannot compute, refuses the merge here.
     if (mergeBase(action.base_ref_oid, review.target.head_sha) !== review.target.base_sha.toLowerCase()) return false;
-    // An unreadable changed-file list is not proof the walkthrough covers it.
+    // An unreadable changed-file list is not proof the walkthrough covers it;
+    // neither is a list whose names collide under normalization — the helper
+    // refuses those, which lands here as false.
     const changed = changedFiles(review.target.base_sha.toLowerCase(), review.target.head_sha.toLowerCase());
     return Array.isArray(changed) && filesMissingFromWalkthrough(review, changed).length === 0;
   } catch {

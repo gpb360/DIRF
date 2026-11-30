@@ -11,6 +11,7 @@ import {
   assertReviewReady,
   deriveGrade,
   deriveVerdict,
+  filesMissingFromWalkthrough,
   priorityCounts,
   readChangedFiles,
   renderReview,
@@ -339,6 +340,34 @@ test("open PR readiness requires every changed file in the walkthrough", () => {
   assert.doesNotThrow(() => assertReviewReady(artifact(), gitContext({
     pr_state: "merged", merge_commit: SHA_C, changed_files: ["src/store.js", "README.md"],
   })));
+});
+
+test("a changed file whose name contains a backslash is covered by either spelling", () => {
+  // On a POSIX checkout a name may contain a literal backslash, and Git's -z
+  // list reports it verbatim. The walkthrough may name it that way.
+  const rawName = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: ["a\\b.js"] }] });
+  assert.equal(assertReviewReady(rawName, gitContext({ changed_files: ["a\\b.js"] })).ready, true);
+  // The normalized spelling names the same file while it stays unambiguous.
+  const slashName = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: ["a/b.js"] }] });
+  assert.equal(assertReviewReady(slashName, gitContext({ changed_files: ["a\\b.js"] })).ready, true);
+  // The Windows-separator leniency for ordinary paths is unchanged.
+  const windowsPaths = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: ["src\\store.js"] }] });
+  assert.equal(assertReviewReady(windowsPaths, gitContext({ changed_files: ["src/store.js"] })).ready, true);
+});
+
+test("distinct changed files that collide under normalization refuse coverage", () => {
+  // `a/b.js` and `a\b.js` are two files on a POSIX checkout. Normalization
+  // cannot tell them apart, so one walkthrough entry would silently cover
+  // both — the check refuses instead, even when the walkthrough lists both
+  // spellings.
+  const colliding = ["a/b.js", "a\\b.js"];
+  const namingBoth = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: colliding }] });
+  assert.throws(
+    () => assertReviewReady(namingBoth, gitContext({ changed_files: colliding })),
+    /Two changed files normalize to the same path \(a\/b\.js\): a\/b\.js and a\\b\.js\./,
+  );
+  // The matcher refuses the same way and names the remediation.
+  assert.throws(() => filesMissingFromWalkthrough(namingBoth, colliding), /Rename one of the files\./);
 });
 
 test("dirf review ready reads the changed files from Git and names a file the walkthrough leaves out", () => {

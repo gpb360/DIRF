@@ -272,7 +272,7 @@ test("a review with no clean ledger round does not qualify for merge", () => {
 test("a walkthrough that leaves out a changed file, or unreadable changed files, keeps a PR out of the merge list", () => {
   for (const [label, changedFiles, reason] of [
     ["missing file", () => ["src/board.js", "src/cli.js"], /1 changed file\(s\) not in the review walkthrough/],
-    ["unreadable list", () => null, /changed files could not be read/],
+    ["unreadable list", () => null, /changed files could not be/],
   ]) {
     const f = fixture();
     const board = boardSnapshot(f.slug, { checkout: f.root, gh: f.gh, now: f.now, requireOrigin: false, mergeBase: () => BASE, changedFiles });
@@ -292,6 +292,25 @@ test("cleanup does not merge when the changed files outgrow the walkthrough or c
     assert.equal(result.result, "skipped");
     assert.equal(f.calls.some((args) => args[1] === "merge"), false);
   }
+});
+
+test("changed files that collide under normalization keep a PR out of the merge list and skip cleanup", async () => {
+  // `src/a.js` and `src\a.js` are two files on a POSIX checkout; the coverage
+  // check refuses rather than let one walkthrough entry cover both.
+  const colliding = () => ["src/board.js", "src\\board.js"];
+  const f = fixture();
+  const board = boardSnapshot(f.slug, { checkout: f.root, gh: f.gh, now: f.now, requireOrigin: false, mergeBase: () => BASE, changedFiles: colliding });
+  const pr = board.attempts.find((a) => a.id === f.ready.id).prs[0];
+  assert.equal(pr.ready_to_merge, false);
+  assert.match(pr.not_ready.join(","), /changed files could not be/);
+  assert.equal(pr.review.walkthrough_missing_files, null);
+  assert.equal(cleanupPlan(board).some((action) => action.kind === "merge"), false);
+  // The apply-time re-check refuses a colliding list too.
+  const actions = cleanupPlan(boardSnapshot(f.slug, { checkout: f.root, gh: f.gh, now: f.now, requireOrigin: false, mergeBase: () => BASE, changedFiles: COVERED }));
+  assert.equal(actions[0].kind, "merge");
+  const [result] = await applyCleanup(f.slug, actions.slice(0, 1), { checkout: f.root, changedFiles: colliding, mergeBase: () => BASE, gh: f.gh, yes: true, log: () => {} });
+  assert.equal(result.result, "skipped");
+  assert.equal(f.calls.some((args) => args[1] === "merge"), false);
 });
 
 test("board and cleanup read the changed files from the checkout, keeping a leading space", async () => {
