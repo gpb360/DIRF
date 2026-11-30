@@ -260,9 +260,10 @@ export function normalizeRepository(value) {
 }
 
 // Changed files the review walkthrough leaves out. A walkthrough path written
-// with Windows separators names the same file as Git's forward-slash path.
+// with Windows separators or a leading ./ names the same file as Git's
+// forward-slash path.
 export function filesMissingFromWalkthrough(review, changedFiles) {
-  const listed = new Set(review.walkthrough.flatMap(({ files }) => files.map((file) => file.replaceAll("\\", "/"))));
+  const listed = new Set(review.walkthrough.flatMap(({ files }) => files.map((file) => file.replaceAll("\\", "/").replace(/^(?:\.\/)+/, ""))));
   return changedFiles.filter((file) => !listed.has(file));
 }
 

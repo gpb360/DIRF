@@ -101,8 +101,9 @@ the detailed report. Normal user updates should use ordinary language.
 
 Before asking to merge, run `dirf review ready review.json`. Readiness requires
 the live GitHub PR commit, the repository and review base to match the checkout, zero
-findings, a completed review, every recorded verification and required check to
-have passed, and zero unresolved review conversations. On an open PR, readiness
+findings, a walkthrough that accounts for every changed file, a completed review,
+every recorded verification and required check to have passed, and zero unresolved
+review conversations. On an open PR, readiness
 also requires a clean round ledger entry for the exact commit. Final merge readiness
 requires a full review. Historical schema-v1 reports remain valid for reading
 and rendering, but cannot authorize a merge.

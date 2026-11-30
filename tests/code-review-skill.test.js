@@ -330,6 +330,9 @@ test("open PR readiness requires every changed file in the walkthrough", () => {
   // A walkthrough path written with Windows separators names the same file.
   const windowsPaths = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: ["src\\store.js"] }] });
   assert.equal(assertReviewReady(windowsPaths, gitContext({ changed_files: ["src/store.js"] })).ready, true);
+  // A walkthrough path written with a leading ./ names the same file too.
+  const dotSlashPaths = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: ["./src/store.js"] }] });
+  assert.equal(assertReviewReady(dotSlashPaths, gitContext({ changed_files: ["src/store.js"] })).ready, true);
   // Git could not list the files: that is not proof of coverage.
   assert.throws(() => assertReviewReady(artifact(), gitContext({ changed_files: null })), /could not read the files changed/i);
   // A merged PR keeps its historical proof.
