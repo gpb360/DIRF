@@ -259,6 +259,41 @@ export function normalizeRepository(value) {
   return normalized.replace(/^\/+|\/+$/g, "").toLowerCase();
 }
 
+// One normalization for both sides of the coverage comparison: a path written
+// with Windows separators or a leading ./ names the same file as Git's
+// forward-slash path, and a POSIX name that contains a literal backslash
+// (a\b.js, which Git's -z diff lists verbatim) matches its raw spelling.
+function normalizePathKey(file) {
+  return file.replaceAll("\\", "/").replace(/^(?:\.\/)+/, "");
+}
+
+// Changed files the review walkthrough leaves out. A walkthrough entry names a
+// changed file by its raw Git spelling, by Windows separators, or with a
+// leading ./. Throws when two distinct changed files share a normalized
+// spelling (`src/a.js` and `src\a.js` are two files on a POSIX checkout, and
+// one normalized walkthrough entry would silently cover both): the check
+// cannot verify coverage, so it refuses.
+export function filesMissingFromWalkthrough(review, changedFiles) {
+  const listed = new Set(review.walkthrough.flatMap(({ files }) => files.map(normalizePathKey)));
+  const byKey = new Map();
+  for (const file of changedFiles) {
+    const key = normalizePathKey(file);
+    const first = byKey.get(key);
+    if (first === undefined) byKey.set(key, file);
+    else if (first !== file) {
+      throw new Error(`Two changed files normalize to the same path (${key}): ${first} and ${file}. No walkthrough spelling can prove coverage of each one, so the review refuses. Rename one of the files.`);
+    }
+  }
+  return changedFiles.filter((file) => !listed.has(normalizePathKey(file)));
+}
+
+// The files a pull request changes, as Git names them. The NUL-separated list
+// is read untrimmed because a path may start with a space. Throws when Git
+// cannot list them.
+export function readChangedFiles(base, head, { cwd, output = gitOutput } = {}) {
+  return output(["diff", "--name-only", "-z", `${base}...${head}`], { cwd, trim: false }).split("\0").filter(Boolean);
+}
+
 export function assertReviewReady(review, gitContext) {
   validateReview(review);
   if (review.schema_version !== 2) throw new Error("Merge readiness requires a schema version 2 review. Historical version 1 reports remain readable.");
@@ -290,6 +325,18 @@ export function assertReviewReady(review, gitContext) {
     if (gitContext.worktree_clean !== true) throw new Error("The checkout has uncommitted files or its clean state was not verified. Commit or preserve the changes before checking merge readiness.");
     if (!SHA_PATTERN.test(gitContext.merge_commit || "") || gitContext.merge_commit_is_ancestor !== true) {
       throw new Error("DIRF could not verify a live merge commit for the open pull request.");
+    }
+    // The walkthrough must account for every changed file. A context without
+    // the list (a caller that has no checkout) is not judged here.
+    if (gitContext.changed_files === null) {
+      throw new Error("DIRF could not read the files changed by the pull request, so it cannot confirm the walkthrough covers them.");
+    }
+    if (Array.isArray(gitContext.changed_files)) {
+      const missing = filesMissingFromWalkthrough(review, gitContext.changed_files);
+      if (missing.length > 0) {
+        const more = missing.length > 5 ? ` and ${missing.length - 5} more` : "";
+        throw new Error(`${missing.length} changed file${missing.length === 1 ? " is" : "s are"} not in the review walkthrough: ${missing.slice(0, 5).join(", ")}${more}. Review each file and add it to a walkthrough area, or classify it as mechanical.`);
+      }
     }
   }
   if (gitContext.pr_state === "merged" && (
@@ -437,8 +484,9 @@ function usage() {
   return "Usage: node skills/code-review/scripts/review-report.mjs <validate|render|ready> <review.json>";
 }
 
-function gitOutput(args) {
-  return execFileSync("git", args, { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim();
+function gitOutput(args, { cwd, trim = true } = {}) {
+  const raw = execFileSync("git", cwd ? ["-C", cwd, ...args] : args, { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+  return trim ? raw.trim() : raw;
 }
 
 function gitSucceeds(args) {
@@ -833,6 +881,11 @@ function currentGitContext(review, io = {}) {
   }
   let currentMergeBase = "";
   try { currentMergeBase = output(["merge-base", remoteBaseHead, currentHead]); } catch { /* reported below */ }
+  // null means Git could not list the files; assertReviewReady reports it.
+  let changedFiles = null;
+  if (prState === "open") {
+    try { changedFiles = readChangedFiles(base, currentHead, { output }); } catch { /* reported below */ }
+  }
   return {
     current_head: currentHead,
     remote_pr_head: remotePrHead,
@@ -844,6 +897,7 @@ function currentGitContext(review, io = {}) {
     worktree_clean: prState === "open" ? output(["status", "--porcelain", "--untracked-files=all"]) === "" : undefined,
     merge_commit: remoteMergeHead,
     merge_commit_is_ancestor: prState === "open" || mergeCommitIsAncestor,
+    ...(prState === "open" ? { changed_files: changedFiles } : {}),
     ...(prState === "open" ? liveState(review, remotePrHead) : {}),
   };
 }

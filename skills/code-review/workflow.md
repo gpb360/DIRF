@@ -17,7 +17,7 @@ Stop and refresh if the commit changes before publication.
 
 Read the three-dot diff and group files by behavior, not extension. For each group state what changed, which contract it touches, and the downstream consumers. Include generated files only when their generated output can alter runtime behavior.
 
-The walkthrough is complete when every changed file belongs to a named subsystem or is explicitly classified as mechanical.
+The walkthrough is complete when every changed file belongs to a named subsystem or is explicitly classified as mechanical. For an open PR, `dirf review ready` compares the walkthrough with Git's list of changed files and names each file that is left out.
 
 ## 3. Inspect by risk
 

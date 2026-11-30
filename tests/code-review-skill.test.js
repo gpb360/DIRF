@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +11,9 @@ import {
   assertReviewReady,
   deriveGrade,
   deriveVerdict,
+  filesMissingFromWalkthrough,
   priorityCounts,
+  readChangedFiles,
   renderReview,
   run,
   validateReview,
@@ -287,6 +290,7 @@ test("open PR readiness reads worktree state and rejects missing or stale merge 
     [`merge-base ${SHA_A} ${SHA_B}`, SHA_A],
     ["remote get-url origin", artifact().target.repository],
     ["status --porcelain --untracked-files=all", ""],
+    [`diff --name-only -z ${SHA_A}...${SHA_B}`, "src/store.js\0"],
   ]);
   const io = {
     gitOutput: (args) => {
@@ -311,6 +315,132 @@ test("open PR readiness reads worktree state and rejects missing or stale merge 
   assert.throws(() => run(["ready", reviewPath], io), /head against its live merge commit/);
   outputs.set("ls-remote origin refs/pull/42/merge", "");
   assert.throws(() => run(["ready", reviewPath], io), /no live merge ref/);
+});
+
+test("open PR readiness requires every changed file in the walkthrough", () => {
+  assert.equal(assertReviewReady(artifact(), gitContext({ changed_files: ["src/store.js"] })).ready, true);
+  assert.throws(
+    () => assertReviewReady(artifact(), gitContext({ changed_files: ["src/store.js", "tests/store.test.js"] })),
+    /1 changed file is not in the review walkthrough: tests\/store\.test\.js\./,
+  );
+  const many = ["a.js", "b.js", "c.js", "d.js", "e.js", "f.js", "g.js"];
+  assert.throws(
+    () => assertReviewReady(artifact(), gitContext({ changed_files: ["src/store.js", ...many] })),
+    /7 changed files are not in the review walkthrough: a\.js, b\.js, c\.js, d\.js, e\.js and 2 more\./,
+  );
+  // A walkthrough path written with Windows separators names the same file.
+  const windowsPaths = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: ["src\\store.js"] }] });
+  assert.equal(assertReviewReady(windowsPaths, gitContext({ changed_files: ["src/store.js"] })).ready, true);
+  // A walkthrough path written with a leading ./ names the same file too.
+  const dotSlashPaths = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: ["./src/store.js"] }] });
+  assert.equal(assertReviewReady(dotSlashPaths, gitContext({ changed_files: ["src/store.js"] })).ready, true);
+  // Git could not list the files: that is not proof of coverage.
+  assert.throws(() => assertReviewReady(artifact(), gitContext({ changed_files: null })), /could not read the files changed/i);
+  // A merged PR keeps its historical proof.
+  assert.doesNotThrow(() => assertReviewReady(artifact(), gitContext({
+    pr_state: "merged", merge_commit: SHA_C, changed_files: ["src/store.js", "README.md"],
+  })));
+});
+
+test("a changed file whose name contains a backslash is covered by either spelling", () => {
+  // On a POSIX checkout a name may contain a literal backslash, and Git's -z
+  // list reports it verbatim. The walkthrough may name it that way.
+  const rawName = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: ["a\\b.js"] }] });
+  assert.equal(assertReviewReady(rawName, gitContext({ changed_files: ["a\\b.js"] })).ready, true);
+  // The normalized spelling names the same file while it stays unambiguous.
+  const slashName = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: ["a/b.js"] }] });
+  assert.equal(assertReviewReady(slashName, gitContext({ changed_files: ["a\\b.js"] })).ready, true);
+  // The Windows-separator leniency for ordinary paths is unchanged.
+  const windowsPaths = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: ["src\\store.js"] }] });
+  assert.equal(assertReviewReady(windowsPaths, gitContext({ changed_files: ["src/store.js"] })).ready, true);
+});
+
+test("distinct changed files that collide under normalization refuse coverage", () => {
+  // `a/b.js` and `a\b.js` are two files on a POSIX checkout. Normalization
+  // cannot tell them apart, so one walkthrough entry would silently cover
+  // both — the check refuses instead, even when the walkthrough lists both
+  // spellings.
+  const colliding = ["a/b.js", "a\\b.js"];
+  const namingBoth = artifact({ walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: colliding }] });
+  assert.throws(
+    () => assertReviewReady(namingBoth, gitContext({ changed_files: colliding })),
+    /Two changed files normalize to the same path \(a\/b\.js\): a\/b\.js and a\\b\.js\./,
+  );
+  // The matcher refuses the same way and names the remediation.
+  assert.throws(() => filesMissingFromWalkthrough(namingBoth, colliding), /Rename one of the files\./);
+});
+
+test("dirf review ready reads the changed files from Git and names a file the walkthrough leaves out", () => {
+  const reviewPath = join(mkdtempSync(join(tmpdir(), "dirf-coverage-review-")), "review.json");
+  writeFileSync(reviewPath, JSON.stringify(artifact()));
+  const outputs = new Map([
+    ["ls-remote --exit-code origin refs/pull/42/head", `${SHA_B}\trefs/pull/42/head`],
+    ["ls-remote origin refs/pull/42/merge", `${SHA_C}\trefs/pull/42/merge`],
+    ["rev-parse HEAD", SHA_B],
+    [`rev-list --parents -n 1 ${SHA_C}`, `${SHA_C} ${SHA_A} ${SHA_B}`],
+    [`merge-base ${SHA_A} ${SHA_B}`, SHA_A],
+    ["remote get-url origin", artifact().target.repository],
+    ["status --porcelain --untracked-files=all", ""],
+    [`diff --name-only -z ${SHA_A}...${SHA_B}`, "README.md\0src/store.js\0"],
+  ]);
+  const io = {
+    gitOutput: (args) => {
+      const command = args.join(" ");
+      if (!outputs.has(command)) throw new Error(`unexpected git command: ${command}`);
+      return outputs.get(command);
+    },
+    gitSucceeds: () => true,
+    pullRequest: () => ({ state: "OPEN" }),
+    liveGithubState: () => ({ live_checks_passed: true, live_unresolved_threads: 0 }),
+  };
+  assert.throws(() => run(["ready", reviewPath], io), /1 changed file is not in the review walkthrough: README\.md\./);
+  outputs.set(`diff --name-only -z ${SHA_A}...${SHA_B}`, "src/store.js\0");
+  assert.match(run(["ready", reviewPath], io), /^Ready:/);
+  outputs.delete(`diff --name-only -z ${SHA_A}...${SHA_B}`);
+  assert.throws(() => run(["ready", reviewPath], io), /could not read the files changed/i);
+});
+
+test("dirf review ready keeps a leading space in the first changed path", () => {
+  const reviewPath = join(mkdtempSync(join(tmpdir(), "dirf-coverage-space-")), "review.json");
+  writeFileSync(reviewPath, JSON.stringify(artifact({
+    walkthrough: [{ area: "persistence", summary: "Changes the write boundary", files: [" notes.md", "src/store.js"] }],
+  })));
+  const outputs = new Map([
+    ["ls-remote --exit-code origin refs/pull/42/head", `${SHA_B}\trefs/pull/42/head`],
+    ["ls-remote origin refs/pull/42/merge", `${SHA_C}\trefs/pull/42/merge`],
+    ["rev-parse HEAD", SHA_B],
+    [`rev-list --parents -n 1 ${SHA_C}`, `${SHA_C} ${SHA_A} ${SHA_B}`],
+    [`merge-base ${SHA_A} ${SHA_B}`, SHA_A],
+    ["remote get-url origin", artifact().target.repository],
+    ["status --porcelain --untracked-files=all", ""],
+    [`diff --name-only -z ${SHA_A}...${SHA_B}`, " notes.md\0src/store.js\0"],
+  ]);
+  // Trims the way the real Git reader does unless the caller asks it not to.
+  const io = {
+    gitOutput: (args, { trim = true } = {}) => {
+      const command = args.join(" ");
+      if (!outputs.has(command)) throw new Error(`unexpected git command: ${command}`);
+      return trim ? outputs.get(command).trim() : outputs.get(command);
+    },
+    gitSucceeds: () => true,
+    pullRequest: () => ({ state: "OPEN" }),
+    liveGithubState: () => ({ live_checks_passed: true, live_unresolved_threads: 0 }),
+  };
+  assert.match(run(["ready", reviewPath], io), /^Ready:/);
+});
+
+test("readChangedFiles reads Git's NUL-separated list without trimming a path", () => {
+  const repo = mkdtempSync(join(tmpdir(), "dirf-changed-files-"));
+  const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "--allow-empty", "-q", "-m", "base");
+  const base = git("rev-parse", "HEAD");
+  for (const name of [" lead.md", "b.js", "ü dir.js"]) writeFileSync(join(repo, name), "x\n");
+  git("add", "-A");
+  git("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "head");
+  const head = git("rev-parse", "HEAD");
+  assert.deepEqual(readChangedFiles(base, head, { cwd: repo }), [" lead.md", "b.js", "ü dir.js"]);
+  assert.throws(() => readChangedFiles(base, "0".repeat(40), { cwd: repo }));
 });
 
 test("readiness rejects the wrong repository, invalid base, stale live PR, and failed verification", () => {

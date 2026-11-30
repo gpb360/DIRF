@@ -120,6 +120,23 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   for the fixer command in that case.
 
 ### Changed
+- **`dirf review ready` checks file coverage** — for an open PR, readiness now
+  compares the review walkthrough with Git's list of changed files
+  (`git diff --name-only <base>...<head>`). It refuses a review that leaves a
+  changed file out and names up to five of the files. `dirf board` and
+  `dirf cleanup --apply` apply the same rule, so cleanup does not merge a PR
+  that `dirf review ready` refuses. At apply time cleanup also verifies the
+  review's base against the PR's merge base and refuses when Git cannot
+  compute it, so a review rewritten at the same head with a narrower base
+  cannot merge. Both sides of the comparison share one normalization, so a
+  walkthrough entry can also name a file whose POSIX name contains a literal
+  backslash by its raw Git spelling. When two changed files differ only by
+  separator spelling (`src/a.js` and `src\a.js` are two files on a POSIX
+  checkout), normalization cannot tell them apart, and the commands refuse
+  instead of letting one walkthrough entry cover both. The review workflow
+  already required every
+  changed file in the walkthrough; no command checked it. A merged PR keeps its
+  historical proof, and the review file format is unchanged.
 - **Model attribution** — the workflow policy no longer forbids AI attribution.
   Pull request descriptions and agent-written comments name the model and
   harness, because several agents can work on one pull request. Commit messages
