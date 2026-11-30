@@ -125,7 +125,10 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   (`git diff --name-only <base>...<head>`). It refuses a review that leaves a
   changed file out and names up to five of the files. `dirf board` and
   `dirf cleanup --apply` apply the same rule, so cleanup does not merge a PR
-  that `dirf review ready` refuses. The review workflow already required every
+  that `dirf review ready` refuses. At apply time cleanup also verifies the
+  review's base against the PR's merge base and refuses when Git cannot
+  compute it, so a review rewritten at the same head with a narrower base
+  cannot merge. The review workflow already required every
   changed file in the walkthrough; no command checked it. A merged PR keeps its
   historical proof, and the review file format is unchanged.
 - **Model attribution** — the workflow policy no longer forbids AI attribution.

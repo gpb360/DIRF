@@ -288,7 +288,7 @@ test("cleanup does not merge when the changed files outgrow the walkthrough or c
     const f = fixture();
     const actions = cleanupPlan(boardSnapshot(f.slug, { checkout: f.root, gh: f.gh, now: f.now, requireOrigin: false, mergeBase: () => BASE, changedFiles: COVERED }));
     assert.equal(actions[0].kind, "merge");
-    const [result] = await applyCleanup(f.slug, actions.slice(0, 1), { checkout: f.root, changedFiles, gh: f.gh, yes: true, log: () => {} });
+    const [result] = await applyCleanup(f.slug, actions.slice(0, 1), { checkout: f.root, changedFiles, mergeBase: () => BASE, gh: f.gh, yes: true, log: () => {} });
     assert.equal(result.result, "skipped");
     assert.equal(f.calls.some((args) => args[1] === "merge"), false);
   }
@@ -329,7 +329,7 @@ test("an unresolved review conversation stops the merge at apply time", async ()
   const f = fixture();
   const actions = cleanupPlan(boardSnapshot(f.slug, { checkout: f.root, gh: f.gh, now: f.now, requireOrigin: false, mergeBase: () => BASE, changedFiles: COVERED }));
   const { gh: openThreads, calls } = fakeGh([{ number: 12, state: "OPEN", headRefOid: HEAD_12, baseRefOid: BASE, isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", statusCheckRollup: GREEN }], { threads: [{ isResolved: false }] });
-  const [result] = await applyCleanup(f.slug, actions.slice(0, 1), { checkout: f.root, changedFiles: COVERED, gh: openThreads, yes: true, log: () => {} });
+  const [result] = await applyCleanup(f.slug, actions.slice(0, 1), { checkout: f.root, changedFiles: COVERED, mergeBase: () => BASE, gh: openThreads, yes: true, log: () => {} });
   assert.equal(result.result, "skipped");
   assert.equal(calls.some((args) => args[1] === "merge"), false);
 });
@@ -367,7 +367,50 @@ test("a review rewritten after the snapshot stops the merge", async () => {
   const failing = review(12, HEAD_12);
   failing.verification[0].status = "failed";
   writeReview(f.root, 12, failing);
-  const [result] = await applyCleanup(f.slug, actions.slice(0, 1), { checkout: f.root, changedFiles: COVERED, gh: f.gh, yes: true, log: () => {} });
+  const [result] = await applyCleanup(f.slug, actions.slice(0, 1), { checkout: f.root, changedFiles: COVERED, mergeBase: () => BASE, gh: f.gh, yes: true, log: () => {} });
+  assert.equal(result.result, "skipped");
+  assert.equal(f.calls.some((args) => args[1] === "merge"), false);
+});
+
+test("cleanup still merges a review whose base matches the PR merge base", async () => {
+  const f = fixture();
+  const actions = cleanupPlan(boardSnapshot(f.slug, { checkout: f.root, gh: f.gh, now: f.now, requireOrigin: false, mergeBase: () => BASE, changedFiles: COVERED }));
+  assert.equal(actions[0].kind, "merge");
+  const [result] = await applyCleanup(f.slug, actions.slice(0, 1), { checkout: f.root, changedFiles: COVERED, mergeBase: () => BASE, gh: f.gh, yes: true, log: () => {} });
+  assert.equal(result.result, "merged");
+  assert.equal(f.calls.some((args) => args[1] === "merge"), true);
+});
+
+test("cleanup refuses a review whose base does not match the PR merge base, or a merge base Git cannot answer", async () => {
+  // Between the snapshot and apply, the review file is rewritten at the same
+  // head — which a re-recorded round accepts — with a narrower base; the
+  // snapshot stays clean, so only the apply-time re-check can refuse.
+  for (const [label, mutate, mergeBase] of [
+    ["narrower base", (r) => { r.target.base_sha = OLD_HEAD; }, () => BASE],
+    ["git cannot answer", () => {}, () => null],
+  ]) {
+    const f = fixture();
+    const actions = cleanupPlan(boardSnapshot(f.slug, { checkout: f.root, gh: f.gh, now: f.now, requireOrigin: false, mergeBase: () => BASE, changedFiles: COVERED }));
+    assert.equal(actions[0].kind, "merge", label);
+    const rewritten = review(12, HEAD_12);
+    mutate(rewritten);
+    writeReview(f.root, 12, rewritten);
+    recordReviewRound(f.slug, rewritten);
+    const [result] = await applyCleanup(f.slug, actions.slice(0, 1), { checkout: f.root, changedFiles: COVERED, mergeBase, gh: f.gh, yes: true, log: () => {} });
+    assert.equal(result.result, "skipped", label);
+    assert.equal(f.calls.some((args) => args[1] === "merge"), false, label);
+  }
+});
+
+test("the walkthrough is still checked at apply time when the base matches", async () => {
+  const f = fixture();
+  const actions = cleanupPlan(boardSnapshot(f.slug, { checkout: f.root, gh: f.gh, now: f.now, requireOrigin: false, mergeBase: () => BASE, changedFiles: COVERED }));
+  assert.equal(actions[0].kind, "merge");
+  const rewritten = review(12, HEAD_12);
+  rewritten.walkthrough = [{ area: "narrow", summary: "Names only a file outside the changed set", files: ["src/cli.js"] }];
+  writeReview(f.root, 12, rewritten);
+  recordReviewRound(f.slug, rewritten);
+  const [result] = await applyCleanup(f.slug, actions.slice(0, 1), { checkout: f.root, changedFiles: COVERED, mergeBase: () => BASE, gh: f.gh, yes: true, log: () => {} });
   assert.equal(result.result, "skipped");
   assert.equal(f.calls.some((args) => args[1] === "merge"), false);
 });
@@ -415,7 +458,7 @@ test("dry run changes nothing; apply --yes merges with the reviewed head and clo
   assert.equal(f.calls.some((args) => args[1] === "merge"), false);
   assert.equal(getAttempt(f.slug, f.shipped.id).status, "in_progress");
 
-  const results = await applyCleanup(f.slug, actions, { checkout: f.root, changedFiles: COVERED, gh: f.gh, yes: true, log: () => {}, ask: async () => assert.fail("--yes must not ask") });
+  const results = await applyCleanup(f.slug, actions, { checkout: f.root, changedFiles: COVERED, mergeBase: () => BASE, gh: f.gh, yes: true, log: () => {}, ask: async () => assert.fail("--yes must not ask") });
   assert.deepEqual(results.map((r) => r.result), ["merged", "closed", "closed", "closed", "kept"]);
   assert.equal(results.find((r) => r.kind === "stale").name, "old-idea");
   assert.equal(f.calls.filter((args) => args[1] === "merge").length, 1);

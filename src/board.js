@@ -627,13 +627,18 @@ function closeNote(action) {
 // Apply with per-item confirmation. `ask(question)` resolves to the answer
 // text. With `yes`, merges and closes are accepted and stale attempts are kept:
 // a stale attempt needs a person to choose between close and abandon.
-function reviewStillPasses(slug, action, changedFiles) {
+function reviewStillPasses(slug, action, changedFiles, mergeBase) {
   try {
     const review = JSON.parse(readFileSync(action.review_path, "utf8"));
     validateReview(review);
     assertReviewRoundRecorded(slug, review);
     if (!(review.schema_version === 2 && review.target.mode === "full" && review.findings.length === 0
       && review.target.head_sha.toLowerCase() === action.head_sha && deriveVerdict(review) === "PASS")) return false;
+    // The walkthrough is proof only for the range its review names, so that
+    // range must start at the PR's real merge base (`dirf review ready`
+    // checks the same). A review rewritten at the same head with a narrower
+    // base, or a base Git cannot compute, refuses the merge here.
+    if (mergeBase(action.base_ref_oid, review.target.head_sha) !== review.target.base_sha.toLowerCase()) return false;
     // An unreadable changed-file list is not proof the walkthrough covers it.
     const changed = changedFiles(review.target.base_sha.toLowerCase(), review.target.head_sha.toLowerCase());
     return Array.isArray(changed) && filesMissingFromWalkthrough(review, changed).length === 0;
@@ -657,7 +662,7 @@ function liveThreadsResolved(ghJson, prNumber) {
   }
 }
 
-export async function applyCleanup(slug, actions, { checkout, gh = defaultGh, ask, yes = false, authorityToken, log = console.log, now = new Date(), changedFiles = checkout ? defaultChangedFiles(checkout) : () => null } = {}) {
+export async function applyCleanup(slug, actions, { checkout, gh = defaultGh, ask, yes = false, authorityToken, log = console.log, now = new Date(), changedFiles = checkout ? defaultChangedFiles(checkout) : () => null, mergeBase = checkout ? defaultMergeBase(checkout) : () => null } = {}) {
   const results = [];
   const merged = new Map();
   const ghJson = (args) => JSON.parse(gh(args, { cwd: checkout }));
@@ -673,7 +678,7 @@ export async function applyCleanup(slug, actions, { checkout, gh = defaultGh, as
         if (live.state !== "OPEN" || String(live.headRefOid).toLowerCase() !== action.head_sha || live.isDraft
           || String(live.baseRefOid || "").toLowerCase() !== action.base_ref_oid
           || live.mergeable !== "MERGEABLE" || BLOCKED_MERGE_STATES.has(live.mergeStateStatus)
-          || checkStatus(live.statusCheckRollup) !== "passing" || !reviewStillPasses(slug, action, changedFiles)
+          || checkStatus(live.statusCheckRollup) !== "passing" || !reviewStillPasses(slug, action, changedFiles, mergeBase)
           || !liveThreadsResolved(ghJson, action.pr)) {
           results.push({ ...action, result: "skipped", reason: "PR, review, or conversations no longer qualify" });
           log(`  PR #${action.pr}: skipped — PR, review, or conversations no longer qualify`);
