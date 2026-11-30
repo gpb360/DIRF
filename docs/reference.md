@@ -515,7 +515,7 @@ the Attempt folder. A review of an older head is shown but never qualifies.
 
 | Action | When | On `--apply` |
 |---|---|---|
-| `merge` | open, not draft, checks passing, mergeable, and a review that `dirf review ready` would accept: schema 2, mode `full`, this repository, base equal to the PR merge base, no findings, verdict `PASS`, at the current head, with a clean round recorded by `dirf review trigger`; at apply time no unresolved review conversation on GitHub | re-reads the PR and the review file, then `gh pr merge N --squash --match-head-commit SHA` |
+| `merge` | open, not draft, checks passing, mergeable, and a review that `dirf review ready` would accept: schema 2, mode `full`, this repository, base equal to the PR merge base, every changed file in the walkthrough, no findings, verdict `PASS`, at the current head, with a clean round recorded by `dirf review trigger`; at apply time no unresolved review conversation on GitHub | re-reads the PR and the review file, then `gh pr merge N --squash --match-head-commit SHA` |
 | `close` | no linked PR is still open and at least one strongly linked PR merged (or merges earlier in this run), or the next action says `Done`/`Complete.` | `dirf attempt close` with outcome `shipped` and the merged PR numbers, URLs, and merge commits |
 | `stale` | idle longer than `stale_attempt_days` | asks keep / close as shipped / abandon; `--yes` keeps it |
 
