@@ -1,0 +1,2 @@
+score: 10
+Squash of PR 123 at its final head d0312a4. One ladder round: step 1 found the introduced predicate divergence (learn owner probe matched path only), confirmed by steps 2 and 3 with executed repros; the fix step landed the shared checkoutOwners helper with an end-to-end test; step 4 verified with an independent executed proof - PASS, zero findings, zero limitations, quality 92, evidence 93. CI success at the reviewed head, dirf review ready passed, the person pre-authorized the merge.
