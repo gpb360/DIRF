@@ -83,7 +83,69 @@ test("dirf learn reports its safe continuation in one plain-English line", () =>
     "--path", root, "--name", "plain-status",
   ], root, home);
 
-  assert.equal(output.trim(), "DIRF source saved; repo unchanged. Continuing review unless a decision is needed.");
+  assert.match(output.trim(), /^DIRF source saved as \d{8}T\d{9}Z-plain-status; repo unchanged\. Continuing review unless a decision is needed\.$/);
+});
+
+test("dirf learn names the owner when another attempt owns the checkout", () => {
+  const root = mkdtempSync(join(tmpdir(), "dirf-cli-project-"));
+  const home = mkdtempSync(join(tmpdir(), "dirf-cli-home-"));
+  execFileSync("git", ["init", "-q"], { cwd: root, timeout: TIMEOUT });
+  run(["setup", root], root, home);
+  const owner = JSON.parse(run(["learn", "First source.", "--path", root, "--name", "owner", "--json"], root, home));
+  run(["resume", owner.attempt, "--path", root, "--json"], root, home);
+
+  const plain = run(["learn", "Second source.", "--path", root, "--name", "second"], root, home).trim();
+  assert.equal(plain.split("\n").length, 1);
+  assert.match(plain, /^DIRF source saved as \d{8}T\d{9}Z-second; repo unchanged\. /);
+  assert.ok(plain.includes(`Checkout is owned by ${owner.attempt}`));
+  assert.doesNotMatch(plain, /Continuing review/);
+
+  const result = JSON.parse(run(["learn", "Third source.", "--path", root, "--name", "third", "--json"], root, home));
+  assert.equal(result.checkout_owner, owner.attempt);
+  assert.ok(result.next.includes(owner.attempt));
+  assert.ok(result.next.includes(`dirf resume ${result.attempt}`));
+  assert.doesNotMatch(result.next, /^dirf resume /);
+});
+
+test("dirf learn names the owner when another attempt owns the checkout by branch", () => {
+  const root = mkdtempSync(join(tmpdir(), "dirf-cli-branch-owned-"));
+  const home = mkdtempSync(join(tmpdir(), "dirf-cli-branch-home-"));
+  const linked = `${root}-linked`;
+  const git = (args, cwd) => execFileSync("git", args, { cwd, timeout: TIMEOUT });
+  git(["init", "-q"], root);
+  git(["config", "user.email", "dirf@example.invalid"], root);
+  git(["config", "user.name", "DIRF Test"], root);
+  writeFileSync(join(root, "file.txt"), "A\n");
+  git(["add", "file.txt"], root);
+  git(["commit", "-qm", "A"], root);
+  run(["setup", root], root, home);
+  git(["worktree", "add", "-q", "-b", "feature-x", linked], root);
+
+  const owner = JSON.parse(run(["learn", "First source.", "--path", linked, "--name", "owner", "--json"], linked, home));
+  run(["resume", owner.attempt, "--path", linked], linked, home);
+  // The owner's branch moves to another checkout, as after a merge-and-switch:
+  // the claiming worktree leaves feature-x behind and this checkout takes it.
+  git(["switch", "-q", "-c", "elsewhere"], linked);
+  git(["switch", "-q", "feature-x"], root);
+
+  const plain = run(["learn", "Second source.", "--path", root, "--name", "second"], root, home).trim();
+  assert.equal(plain.split("\n").length, 1);
+  assert.match(plain, /^DIRF source saved as \d{8}T\d{9}Z-second; repo unchanged\. /);
+  assert.ok(plain.includes(`Checkout is owned by ${owner.attempt}`));
+  assert.doesNotMatch(plain, /Continuing review/);
+
+  const result = JSON.parse(run(["learn", "Third source.", "--path", root, "--name", "third", "--json"], root, home));
+  assert.equal(result.checkout_owner, owner.attempt);
+  assert.ok(result.next.includes(`dirf resume ${result.attempt}`));
+  assert.doesNotMatch(result.next, /^dirf resume /);
+
+  // The resume learn suggests is refused exactly as the callout predicts.
+  const refused = spawnSync(process.execPath, [CLI, "resume", result.attempt, "--path", root], {
+    cwd: root, encoding: "utf8", timeout: TIMEOUT, env: { ...process.env, DIRF_HOME: home },
+  });
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, new RegExp(`already governed by ${owner.attempt} \\(it owns branch feature-x, claimed in .+\\)`));
+  assert.match(refused.stderr, new RegExp(`Switch this checkout to another branch, or close ${owner.attempt} if its work has shipped\\.`));
 });
 
 test("dirf learn requires an accepted recommendation and human decision before implementation", () => {

@@ -2297,6 +2297,23 @@ export function linkAttemptWorktree(slug, idOrName, worktreePath, now = new Date
   return withProgressLock(slug, () => linkAttemptWorktreeLocked(slug, idOrName, worktreePath, now));
 }
 
+// The checkout-ownership rule the resume refusal enforces: an in-progress
+// attempt governs a checkout when it claimed that checkout's path, or its
+// current branch (stale after the claiming checkout moved on, as after a
+// merge-and-switch). The refusal (claimAttemptCheckoutLocked) and callers
+// that forecast it — learn's owner callout — resolve owners through this one
+// predicate, so learn names an owner exactly when the resume it suggests
+// would be refused.
+export function checkoutOwners(slug, worktreePath, { branch = null, excludeAttemptId = null } = {}) {
+  const key = normalizeIdentityKey(worktreePath);
+  return listAttempts(slug).filter((candidate) =>
+    candidate.id !== excludeAttemptId &&
+    candidate.status === "in_progress" &&
+    candidate.responsibility_path &&
+    (normalizeIdentityKey(candidate.responsibility_path) === key ||
+      (branch && candidate.responsibility_branch === branch)));
+}
+
 function claimAttemptCheckoutLocked(slug, idOrName, worktreePath, now = new Date()) {
   const attempt = getAttempt(slug, idOrName);
   if (!attempt.tracked) return attempt;
@@ -2309,11 +2326,7 @@ function claimAttemptCheckoutLocked(slug, idOrName, worktreePath, now = new Date
   const match = parseWorktreeList(git(localMainPath(project),["worktree", "list", "--porcelain"]))
     .some((entry) => normalizeIdentityKey(entry.path) === key);
   if (!match) throw new Error("checkout must belong to the attempt's registered project");
-  const owner = listAttempts(slug).find((candidate) =>
-    candidate.id !== attempt.id &&
-    candidate.status === "in_progress" &&
-    candidate.responsibility_path &&
-    (normalizeIdentityKey(candidate.responsibility_path) === key || (branch && candidate.responsibility_branch === branch)));
+  const owner = checkoutOwners(slug, resolvedPath, { branch, excludeAttemptId: attempt.id })[0];
   if (owner) {
     // Name the field that matched and the way out, so the caller can recover
     // without re-deriving the ownership rule.
