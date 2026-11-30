@@ -1,0 +1,2 @@
+score: 9
+Squash of PR 125 at its final head b77a2c2. Seven independent ladder reviews across two rounds; both P3 findings fixed and each fix verified with an executed repro by an independent verifier; zero findings at the merged content; CI success at the reviewed head; dirf review trigger recorded the round; the person reviewed the evidence and authorized the merge. Not 10 because the final verifier honestly recorded four limitations, so the derived verdict stayed CONDITIONAL and a person bridged the last gate.
