@@ -11,11 +11,11 @@
 // 20261206T195557837Z-100x-engineer-skill). Zero runtime dependencies; Node
 // built-ins only, like the rest of DIRF.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 
 // Single-edit defect catalog: the edits a person makes by hand. Each entry is
@@ -40,6 +40,8 @@ const CHECKABLE_SUFFIXES = new Set([".js", ".mjs", ".cjs"]);
 // ">" into ">=", "&" turns "&" into "&&"), which would plant parse-weird or
 // meaningless edits instead of the single edit the catalog names.
 const OPERATOR_CHARS = "=<>!&|";
+const OUTPUT_CAP = 4 * 1024 * 1024;
+const CLEANUP_WARN_LIMIT = 5;
 
 // Deterministic PRNG so the same seed plants the same defects.
 function mulberry32(seed) {
@@ -126,42 +128,99 @@ export function copyCheckout(cwd, dest) {
   return files.length;
 }
 
+// Best-effort temp-copy cleanup. An orphaned process or a lock can keep a
+// directory busy; cleanup failure is reported, never fatal to the measurement.
+function safeRm(path, warnings) {
+  try {
+    rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+  } catch (err) {
+    if (warnings.length < CLEANUP_WARN_LIMIT) warnings.push(`temp copy not removable: ${path} (${err.code || err.message})`);
+  }
+}
+
+// Run one command in a directory and kill its whole process tree on timeout.
+// spawnSync cannot do that: with shell:true it kills only the shell, leaving
+// grandchildren running with their cwd inside the temp copy (which then cannot
+// be removed on Windows). Async spawn with a detached process group can.
+export function runCommand(command, cwd, timeoutMs) {
+  return new Promise((resolve) => {
+    let out = "";
+    let timedOut = false;
+    let settled = false;
+    const collect = (chunk) => {
+      if (out.length < OUTPUT_CAP) out += chunk;
+    };
+    const child = spawn(command, { cwd, shell: true, detached: true, env: process.env });
+    child.stdout?.on("data", collect);
+    child.stderr?.on("data", collect);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (!child.pid) return;
+      if (process.platform === "win32") {
+        // /T kills the tree: the shell and every grandchild it spawned.
+        spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+      } else {
+        try { process.kill(-child.pid, "SIGTERM"); } catch { try { child.kill("SIGTERM"); } catch {} }
+      }
+    }, timeoutMs);
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ exit: code, timedOut, out });
+    };
+    child.on("close", finish);
+    child.on("error", (err) => {
+      out += `\n${err?.message || err}`;
+      finish(null);
+    });
+  });
+}
+
 function syntaxOk(absPath) {
   const run = spawnSync(process.execPath, ["--check", absPath], { encoding: "utf8", timeout: 30000 });
   return run.status === 0;
 }
 
-function runCommand(command, cwd, timeoutMs) {
-  const run = spawnSync(command, {
-    cwd,
-    shell: true,
-    encoding: "utf8",
-    timeout: timeoutMs,
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  const out = `${run.stdout || ""}\n${run.stderr || ""}`;
-  const timedOut = run.signal === "SIGTERM" || run.error?.code === "ABORT_ERR";
-  return { exit: run.status, timedOut, out };
-}
-
 // Run the mutation measurement. `sources` is [{path, content}] of the files
 // defects may be planted into (repo-relative, /-separated). The command must
-// exit 0 on the checkout as it stands, or the measurement refuses.
-export function runEvidenceMutation({ command, cwd, sources, seed = 1, max = DEFAULT_MAX_DEFECTS, timeoutMs } = {}) {
+// exit 0 on the checkout as it stands AND in one unmutated control copy —
+// a command that fails in the copy (because .git and ignored files are not
+// copied) would score environment noise as kills, so nothing is measured.
+export async function runEvidenceMutation({ command, cwd, sources, seed = 1, max = DEFAULT_MAX_DEFECTS, timeoutMs } = {}) {
   if (!command || typeof command !== "string") throw new Error("runEvidenceMutation requires an evidence command");
   if (!sources?.length) throw new Error("runEvidenceMutation requires at least one source file to mutate");
 
+  const warnings = [];
   const baselineStarted = Date.now();
-  const baseline = runCommand(command, cwd, timeoutMs || 600000);
+  const baseline = await runCommand(command, cwd, timeoutMs || 600000);
   const baselineMs = Date.now() - baselineStarted;
   if (baseline.exit !== 0) {
-    return { refused: true, reason: `the command exits ${baseline.exit} on the checkout as it stands — a red command measures nothing` };
+    const why = baseline.timedOut
+      ? `the command timed out on the checkout as it stands — a red command measures nothing`
+      : `the command exits ${baseline.exit} on the checkout as it stands — a red command measures nothing`;
+    return { refused: true, reason: why, warnings };
   }
   const perRunTimeout = timeoutMs || Math.max(15000, 3 * baselineMs + 5000);
 
+  const controlDir = mkdtempSync(join(tmpdir(), `dirf-mutate-control-`));
+  let control;
+  try {
+    copyCheckout(cwd, controlDir);
+    control = await runCommand(command, controlDir, perRunTimeout);
+  } finally {
+    safeRm(controlDir, warnings);
+  }
+  if (control.exit !== 0) {
+    const why = control.timedOut
+      ? "the command times out in a faithful copy of the checkout (.git and ignored files are not copied) — the score would count environment noise as kills, so nothing was measured"
+      : `the command exits ${control.exit} in a faithful copy of the checkout (.git and ignored files are not copied) — the score would count environment noise as kills, so nothing was measured`;
+    return { refused: true, reason: why, warnings };
+  }
+
   const defects = planDefects(sources, { seed, max });
   if (!defects.length) {
-    return { refused: true, reason: "the catalog produced no candidate defects for the given sources" };
+    return { refused: true, reason: "the catalog produced no candidate defects for the given sources", warnings };
   }
 
   const results = [];
@@ -182,14 +241,16 @@ export function runEvidenceMutation({ command, cwd, sources, seed = 1, max = DEF
         continue;
       }
       writeFileSync(join(copy, defect.path), mutated);
-      const suffix = basename(defect.path).replace(/^.*\./, ".");
+      const suffix = defect.path.slice(defect.path.lastIndexOf("."));
       if (CHECKABLE_SUFFIXES.has(suffix) && !syntaxOk(join(copy, defect.path))) {
         invalid += 1;
         results.push({ defect, outcome: "invalid", detail: "the edit left code that does not parse" });
         continue;
       }
-      const run = runCommand(command, copy, perRunTimeout);
-      const caught = run.exit !== 0 || run.timedOut || /\bFAIL\b/.test(run.out);
+      const run = await runCommand(command, copy, perRunTimeout);
+      // A catch is a non-zero exit or a timeout. Output text is not evidence:
+      // a banner or a filename can contain "FAIL" on a green run.
+      const caught = run.exit !== 0 || run.timedOut;
       if (caught) {
         killed += 1;
         if (run.timedOut) timeoutKilled += 1;
@@ -199,7 +260,7 @@ export function runEvidenceMutation({ command, cwd, sources, seed = 1, max = DEF
         results.push({ defect, outcome: "survived", exit: run.exit });
       }
     } finally {
-      rmSync(copy, { recursive: true, force: true });
+      safeRm(copy, warnings);
     }
   }
 
@@ -218,6 +279,14 @@ export function runEvidenceMutation({ command, cwd, sources, seed = 1, max = DEF
     // on a busy machine (a timeout kill is still a catch, but report both).
     score: ran > 0 ? killed / ran : null,
     scoreWithoutTimeoutKills: ran - timeoutKilled > 0 ? (killed - timeoutKilled) / (ran - timeoutKilled) : null,
+    survivors: results.filter((r) => r.outcome === "survived").map((r) => ({
+      path: r.defect.path,
+      find: r.defect.find,
+      replace: r.defect.replace,
+      why: r.defect.why,
+      occurrence: r.defect.occurrence,
+    })),
+    warnings,
     results,
   };
 }
@@ -236,10 +305,14 @@ export function mutationDigest(result) {
   return `sha256:${createHash("sha256").update(JSON.stringify(slim)).digest("hex")}`;
 }
 
-// Collect mutable JS sources from a checkout: git-listed files under src/ (or
-// an explicit list), reading content for planning.
+// Collect mutable sources from a checkout: git-listed JavaScript files under
+// src/ or lib/ (or an explicit list). TypeScript is excluded on purpose — the
+// validity gate cannot check TS syntax, so a broken TS mutation would be
+// scored instead of rejected.
 export function collectSources(cwd, explicitFiles) {
-  const files = explicitFiles?.length ? explicitFiles : gitListFiles(cwd).filter((f) => /^(src|lib)\//.test(f) && /\.(js|mjs|cjs|ts)$/.test(f));
+  const files = explicitFiles?.length
+    ? explicitFiles.filter((f) => /\.(js|mjs|cjs)$/.test(f))
+    : gitListFiles(cwd).filter((f) => /^(src|lib)\//.test(f) && /\.(js|mjs|cjs)$/.test(f));
   return files
     .filter((f) => existsSync(join(cwd, f)))
     .map((f) => ({ path: f, content: readFileSync(join(cwd, f), "utf8") }));

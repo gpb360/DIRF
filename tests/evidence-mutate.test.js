@@ -48,7 +48,7 @@ function fixtureCheckout() {
   return dir;
 }
 
-test("planDefects is deterministic per seed and capped at max", () => {
+test("planDefects is deterministic per seed and capped at max", async () => {
   const sources = [{ path: "a.js", content: SAMPLE }];
   const first = planDefects(sources, { seed: 7, max: 5 });
   const again = planDefects(sources, { seed: 7, max: 5 });
@@ -65,7 +65,7 @@ test("planDefects is deterministic per seed and capped at max", () => {
   );
 });
 
-test("planDefects never exceeds the hard cap, carries the why, and skips operator substrings", () => {
+test("planDefects never exceeds the hard cap, carries the why, and skips operator substrings", async () => {
   const sources = [{ path: "a.js", content: SAMPLE }];
   const plan = planDefects(sources, { seed: 1, max: 999 });
   assert.ok(plan.length <= 20, "hard cap is 20");
@@ -81,7 +81,7 @@ test("planDefects never exceeds the hard cap, carries the why, and skips operato
   for (const mutated of applied) assert.notEqual(mutated, SAMPLE, "every candidate changes the content");
 });
 
-test("every candidate applies its own occurrence, not the first one", () => {
+test("every candidate applies its own occurrence, not the first one", async () => {
   const content = "a > 1 && b > 2 && c > 3";
   const sources = [{ path: "x.js", content }];
   const plan = planDefects(sources, { seed: 1, max: 999 })
@@ -94,10 +94,10 @@ test("every candidate applies its own occurrence, not the first one", () => {
   assert.equal(mutated[2], content.replace("c > 3", "c >= 3"));
 });
 
-test("runEvidenceMutation refuses a command that is red as it stands", () => {
+test("runEvidenceMutation refuses a command that is red as it stands", async () => {
   const dir = fixtureCheckout();
   try {
-    const result = runEvidenceMutation({
+    const result = await runEvidenceMutation({
       command: "node check.js && node -e \"process.exit(1)\"",
       cwd: dir,
       sources: collectSources(dir, ["calc.js"]),
@@ -111,17 +111,17 @@ test("runEvidenceMutation refuses a command that is red as it stands", () => {
   }
 });
 
-test("a contract verifier kills the planted defects; a tautology kills none", () => {
+test("a contract verifier kills the planted defects; a tautology kills none", async () => {
   const dir = fixtureCheckout();
   try {
     const sources = collectSources(dir, ["calc.js"]);
-    const strong = runEvidenceMutation({ command: "node check.js", cwd: dir, sources, seed: 3, max: 8, timeoutMs: 30000 });
+    const strong = await runEvidenceMutation({ command: "node check.js", cwd: dir, sources, seed: 3, max: 8, timeoutMs: 30000 });
     assert.equal(strong.refused, false);
     assert.ok(strong.planted > 0, "defects were planted");
     assert.equal(strong.survived, 0, "the contract verifier catches every catalog edit here");
     assert.equal(strong.score, 1);
 
-    const tautology = runEvidenceMutation({
+    const tautology = await await runEvidenceMutation({
       command: "node -e \"process.exit(0)\"",
       cwd: dir,
       sources,
@@ -137,11 +137,11 @@ test("a contract verifier kills the planted defects; a tautology kills none", ()
   }
 });
 
-test("mutated copies never touch the checkout itself", () => {
+test("mutated copies never touch the checkout itself", async () => {
   const dir = fixtureCheckout();
   try {
     const before = readFileSync(join(dir, "calc.js"), "utf8");
-    runEvidenceMutation({
+    await runEvidenceMutation({
       command: "node -e \"process.exit(0)\"",
       cwd: dir,
       sources: collectSources(dir, ["calc.js"]),
@@ -155,21 +155,21 @@ test("mutated copies never touch the checkout itself", () => {
   }
 });
 
-test("mutationDigest binds command, seed and outcomes", () => {
+test("mutationDigest binds command, seed and outcomes", async () => {
   const dir = fixtureCheckout();
   try {
     const sources = collectSources(dir, ["calc.js"]);
-    const a = runEvidenceMutation({ command: "node -e \"process.exit(0)\"", cwd: dir, sources, seed: 2, max: 4, timeoutMs: 30000 });
-    const b = runEvidenceMutation({ command: "node -e \"process.exit(0)\"", cwd: dir, sources, seed: 2, max: 4, timeoutMs: 30000 });
+    const a = await runEvidenceMutation({ command: "node -e \"process.exit(0)\"", cwd: dir, sources, seed: 2, max: 4, timeoutMs: 30000 });
+    const b = await runEvidenceMutation({ command: "node -e \"process.exit(0)\"", cwd: dir, sources, seed: 2, max: 4, timeoutMs: 30000 });
     assert.equal(mutationDigest(a), mutationDigest(b), "same inputs, same digest");
-    const c = runEvidenceMutation({ command: "node -e \"process.exit(0)\"", cwd: dir, sources, seed: 9, max: 4, timeoutMs: 30000 });
+    const c = await runEvidenceMutation({ command: "node -e \"process.exit(0)\"", cwd: dir, sources, seed: 9, max: 4, timeoutMs: 30000 });
     assert.notEqual(mutationDigest(a), mutationDigest(c), "a different seed is a different measurement");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("copyCheckout copies the checkout's files into an empty directory", () => {
+test("copyCheckout copies the checkout's files into an empty directory", async () => {
   const dir = fixtureCheckout();
   try {
     const dest = mkdtempSync(join(tmpdir(), "dirf-evm-copy-"));
@@ -181,6 +181,27 @@ test("copyCheckout copies the checkout's files into an empty directory", () => {
     } finally {
       rmSync(dest, { recursive: true, force: true });
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a command that needs copied-away state is refused, not scored", async () => {
+  const dir = fixtureCheckout();
+  try {
+    // The fixture is a git repo, but copies carry no .git: `git status` is
+    // green on the checkout as it stands and red in every faithful copy.
+    // The measurement must refuse instead of counting that noise as kills.
+    const result = await runEvidenceMutation({
+      command: "git status --porcelain",
+      cwd: dir,
+      sources: collectSources(dir, ["calc.js"]),
+      seed: 3,
+      max: 4,
+      timeoutMs: 30000,
+    });
+    assert.equal(result.refused, true);
+    assert.match(result.reason, /faithful copy/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
