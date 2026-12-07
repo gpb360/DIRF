@@ -1687,16 +1687,21 @@ function cmdArtifact(args) {
     if (!artifactId) throw new Error("usage: dirf artifact accept <attempt> <artifact-id>");
     // Advisory artifacts (mutation scores) must stay advisory: accepting one
     // inside an attempt whose gates bind type "research" could hijack the
-    // governing artifact, so warn loudly before the human decision lands.
+    // governing artifact, so accepting one needs an explicit override.
     // `advisory` lives in the artifact's content file, not the attempt record.
     const recorded = (getAttemptState(slug, id).artifacts || []).find((a) => a.id === artifactId);
-    if (recorded?.path && !args.json) {
+    if (recorded?.path) {
+      let advisory = false;
       try {
         const content = JSON.parse(readFileSync(join(storeProjectDir(slug), "attempts", getAttemptState(slug, id).id, ...recorded.path.split("/")), "utf8"));
-        if (content.advisory) {
-          console.log(`Warning: ${artifactId} is marked advisory (advisory mutation score). Accepting it can make it the governing research artifact of this attempt's decision gates. Only accept it if a reader has explained every survivor.`);
-        }
+        advisory = Boolean(content.advisory);
       } catch {}
+      if (advisory && !args.allowAdvisory) {
+        throw new Error(`${artifactId} is marked advisory (advisory mutation score) — accepting it can make it the governing research artifact of this attempt's decision gates. Only accept it if a reader has explained every survivor; pass --allow-advisory to accept it anyway.`);
+      }
+      if (advisory && !args.json) {
+        console.log(`Accepted advisory artifact ${artifactId} via --allow-advisory.`);
+      }
     }
     acceptAttemptArtifact(slug, id, artifactId);
   }
@@ -2323,6 +2328,7 @@ function parse(argv) {
     if (a === "--skill-dir") { out.skillDir = rest[++i]; continue; }
     if (a === "--skip-hook") { out.skipHook = true; continue; }
     if (a === "--guard") { out.guard = true; continue; }
+    if (a === "--allow-advisory") { out.allowAdvisory = true; continue; }
     if (a === "--event") {
       const value = rest[++i];
       if (!value || value.startsWith("--")) throw new Error("--event requires a value");
