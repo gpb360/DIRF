@@ -17,12 +17,13 @@
 //   dirf review trigger|verify-update ...                 hand off findings to a same-PR fixer
 //   dirf validate|graph|run|render <folder>               operate an Eve-style folder DAG
 import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { collectSources, mutationDigest, runEvidenceMutation } from "./evidence-mutate.js";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
 import { homedir } from "node:os";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import * as readline from "node:readline";
 import { fileURLToPath } from "node:url";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { ROOT, REGISTRY, SKILLS, PLAYBOOKS, PLAYBOOK_DIR, POLICY, fileHash, folderHash, loadJson } from "./paths.js";
 import { collectRoutingFacts, loadPlaybooks, recommend } from "./router.js";
 import { detectWorktreeTool } from "./worktree-tool.js";
@@ -1587,6 +1588,85 @@ function artifactProjection(slug, id) {
   };
 }
 
+async function cmdEvidence(args) {
+  const sub = args._[0];
+  if (sub !== "mutate") throw new Error('usage: dirf evidence mutate <attempt> [--command CMD] [--files a,b] [--seed N] [--max N] [--json]');
+  const slug = resolveStateSlug(args, { touch: false });
+  const id = args._[1];
+  if (!id) throw new Error("usage: dirf evidence mutate <attempt> [--command CMD] [--files a,b] [--seed N] [--max N] [--json]");
+  const attempt = getAttemptState(slug, id);
+  const cwd = args.path || process.cwd();
+
+  let command = args.command;
+  if (!command) {
+    const evidence = recordedEvidence(slug, id) || {};
+    const recorded = Object.entries(evidence)
+      .filter(([, e]) => e && typeof e.command === "string" && e.command && (e.exit === undefined || e.exit === 0))
+      .sort(([a], [b]) => b.localeCompare(a));
+    if (recorded.length) command = recorded[0][1].command;
+  }
+  if (!command) {
+    throw new Error("no recorded exit-0 evidence command on this attempt — pass --command \"CMD\" (use --command explicitly to measure a command other than the recorded one)");
+  }
+  const explicitFiles = args.files ? String(args.files).split(",").map((f) => f.trim()).filter(Boolean) : undefined;
+  const sources = collectSources(cwd, explicitFiles);
+  const result = await runEvidenceMutation({
+    command,
+    cwd,
+    sources,
+    seed: args.seed === undefined ? 1 : Number(args.seed),
+    max: args.max === undefined ? undefined : Number(args.max),
+  });
+  if (result.refused) {
+    if (args.json) { console.log(JSON.stringify({ refused: true, reason: result.reason, warnings: result.warnings }, null, 2)); return; }
+    console.log(`Refused: ${result.reason}`);
+    for (const w of result.warnings || []) console.log(`  warning: ${w}`);
+    return;
+  }
+  // Millisecond stamp plus random suffix: two runs in the same second must
+  // never overwrite each other's artifact content or collide on the id.
+  const artifactId = `evidence-mutation-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 17)}-${randomBytes(2).toString("hex")}`;
+  const scorePct = result.score === null ? "n/a" : `${Math.round(result.score * 100)}%`;
+  const meta = {
+    id: artifactId,
+    type: "research",
+    path: `artifacts/${artifactId}.json`,
+    title: `Advisory evidence mutation score: ${scorePct} (${result.killed}/${result.ran} caught)`,
+    command,
+    seed: result.seed,
+    planted: result.planted,
+    invalid: result.invalid,
+    killed: result.killed,
+    survived: result.survived,
+    timeout_killed: result.timeoutKilled,
+    score: result.score,
+    score_without_timeout_kills: result.scoreWithoutTimeoutKills,
+    digest: mutationDigest(result),
+    advisory: true,
+    // The durable record keeps the survivors: the summary tells a reader to
+    // read them, so they must survive the console.
+    survivors: result.survivors,
+    warnings: result.warnings,
+    summary: `Advisory mutation check — never a gate. Planted ${result.planted} single-edit defects in temp copies; the evidence command caught ${result.killed}, ${result.survived} survived, ${result.invalid} invalid edits. Only a reader can tell a real gap from an equivalent edit; read the survivors in this artifact before acting.`,
+  };
+  const artifactPath = join(storeProjectDir(slug), "attempts", attempt.id, "artifacts", `${artifactId}.json`);
+  mkdirSync(dirname(artifactPath), { recursive: true });
+  writeFileSync(artifactPath, JSON.stringify(meta, null, 2));
+  recordAttemptArtifact(slug, id, meta);
+  if (args.json) {
+    console.log(JSON.stringify({ artifact: artifactId, ...meta }, null, 2));
+    return;
+  }
+  console.log(`Advisory mutation check (never a gate)`);
+  console.log(`  command: ${command}`);
+  console.log(`  planted: ${result.planted}   killed: ${result.killed}   survived: ${result.survived}   invalid: ${result.invalid}`);
+  console.log(`  score: ${scorePct}${result.timeoutKilled ? ` (timeout-killed: ${result.timeoutKilled}, score without them: ${Math.round((result.scoreWithoutTimeoutKills ?? 0) * 100)}%)` : ""}`);
+  for (const r of result.results.filter((r) => r.outcome === "survived")) {
+    console.log(`  survived: ${r.defect.path}: ${JSON.stringify(r.defect.find)} -> ${JSON.stringify(r.defect.replace)} (${r.defect.why})`);
+  }
+  console.log(`  artifact: ${artifactId} recorded (advisory research artifact — accept nothing unless a reader explains the survivors)`);
+}
+
 function cmdArtifact(args) {
   const slug = resolveStateSlug(args);
   const action = args._[0];
@@ -1605,6 +1685,24 @@ function cmdArtifact(args) {
   } else if (action === "accept") {
     const artifactId = args._[2];
     if (!artifactId) throw new Error("usage: dirf artifact accept <attempt> <artifact-id>");
+    // Advisory artifacts (mutation scores) must stay advisory: accepting one
+    // inside an attempt whose gates bind type "research" could hijack the
+    // governing artifact, so accepting one needs an explicit override.
+    // `advisory` lives in the artifact's content file, not the attempt record.
+    const recorded = (getAttemptState(slug, id).artifacts || []).find((a) => a.id === artifactId);
+    if (recorded?.path) {
+      let advisory = false;
+      try {
+        const content = JSON.parse(readFileSync(join(storeProjectDir(slug), "attempts", getAttemptState(slug, id).id, ...recorded.path.split("/")), "utf8"));
+        advisory = Boolean(content.advisory);
+      } catch {}
+      if (advisory && !args.allowAdvisory) {
+        throw new Error(`${artifactId} is marked advisory (advisory mutation score) — accepting it can make it the governing research artifact of this attempt's decision gates. Only accept it if a reader has explained every survivor; pass --allow-advisory to accept it anyway.`);
+      }
+      if (advisory && !args.json) {
+        console.log(`Accepted advisory artifact ${artifactId} via --allow-advisory.`);
+      }
+    }
     acceptAttemptArtifact(slug, id, artifactId);
   }
 
@@ -2230,6 +2328,7 @@ function parse(argv) {
     if (a === "--skill-dir") { out.skillDir = rest[++i]; continue; }
     if (a === "--skip-hook") { out.skipHook = true; continue; }
     if (a === "--guard") { out.guard = true; continue; }
+    if (a === "--allow-advisory") { out.allowAdvisory = true; continue; }
     if (a === "--event") {
       const value = rest[++i];
       if (!value || value.startsWith("--")) throw new Error("--event requires a value");
@@ -2295,6 +2394,14 @@ function parse(argv) {
     if (a === "--phase") { out.phase = rest[++i]; continue; }
     if (a === "--next") { out.next = rest[++i]; continue; }
     if (a === "--files") { out.files = rest[++i]; continue; }
+    if (a === "--command") {
+      const value = rest[++i];
+      if (!value || value.startsWith("--")) throw new Error("--command requires CMD");
+      out.command = value;
+      continue;
+    }
+    if (a === "--seed") { out.seed = Number(rest[++i]); continue; }
+    if (a === "--max") { out.max = Number(rest[++i]); continue; }
     if (a === "--timestamp") { out.timestamp = rest[++i]; continue; }
     if (a === "--work-item") { out.workItem = rest[++i]; continue; }
     if (a === "--review-revision") { out.reviewRevision = rest[++i]; continue; }
@@ -2372,6 +2479,8 @@ Usage:
   dirf artifact list <attempt> [--json]                list typed artifacts and governing versions
   dirf artifact record <attempt> --file FILE [--json] record one metadata JSON object (add is an alias)
   dirf artifact accept <attempt> <artifact-id> [--json] explicitly accept a recorded artifact
+  dirf evidence mutate <attempt> [--command CMD] [--files a,b] [--seed N] [--max N] [--json]
+                                                      advisory: plant seeded single-edit defects in temp copies and record how many the attempt's evidence command catches (a typed artifact; never a gate)
   dirf worktree <list|archive|remind|remove> [path]   inspect or clean worktrees
   dirf worktree janitor [--apply [--only remove|shed|orphans|branches]] [--shed-days N] [--remove-days N] [--no-sizes] [--no-branches] [--json]
                                                       report idle worktrees and merged branches; --apply sheds node_modules and moves clean, pushed worktrees and merged branches to the recycle bin
@@ -2814,6 +2923,7 @@ async function main() {
   else if (cmd === "cleanup") await cmdCleanup(args);
   else if (cmd === "sync") await cmdSync(args);
   else if (cmd === "artifact") cmdArtifact(args);
+  else if (cmd === "evidence") await cmdEvidence(args);
   else if (cmd === "project") cmdProject(args);
   else if (cmd === "inspect") { args._ = args._.length ? args._ : [args.path]; cmdInspect(args); }
   else if (cmd === "doctor") cmdDoctor(args);
