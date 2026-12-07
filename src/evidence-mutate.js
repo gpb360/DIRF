@@ -150,7 +150,12 @@ export function runCommand(command, cwd, timeoutMs) {
     const collect = (chunk) => {
       if (out.length < OUTPUT_CAP) out += chunk;
     };
-    const child = spawn(command, { cwd, shell: true, detached: true, env: process.env });
+    // NOT detached on win32: DETACHED_PROCESS silently breaks stdio pipe
+    // delivery for real executables (all output lost) and intermittently
+    // produces STATUS_CONTROL_C_EXIT (0xC000013A) exits — false kills.
+    // taskkill /T /F walks the PID tree and needs no process group, so
+    // detached is only needed on POSIX, where kill -pgid requires it.
+    const child = spawn(command, { cwd, shell: true, detached: process.platform !== "win32", env: process.env });
     child.stdout?.on("data", collect);
     child.stderr?.on("data", collect);
     const timer = setTimeout(() => {
@@ -293,6 +298,9 @@ export async function runEvidenceMutation({ command, cwd, sources, seed = 1, max
 
 // Digest for the artifact record: binds the measurement to its inputs.
 export function mutationDigest(result) {
+  if (!result || result.refused) {
+    throw new Error("mutationDigest requires a measured (non-refused) result");
+  }
   const slim = {
     command: result.command,
     seed: result.seed,

@@ -121,7 +121,7 @@ test("a contract verifier kills the planted defects; a tautology kills none", as
     assert.equal(strong.survived, 0, "the contract verifier catches every catalog edit here");
     assert.equal(strong.score, 1);
 
-    const tautology = await await runEvidenceMutation({
+    const tautology = await runEvidenceMutation({
       command: "node -e \"process.exit(0)\"",
       cwd: dir,
       sources,
@@ -205,4 +205,21 @@ test("a command that needs copied-away state is refused, not scored", async () =
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("runCommand captures stdout from real executables (not just cmd builtins)", async () => {
+  const { runCommand } = await import("../src/evidence-mutate.js");
+  const run = await runCommand('node -e "console.log(\'capture-ok\')"', process.cwd(), 30000);
+  assert.equal(run.exit, 0);
+  assert.match(run.out, /capture-ok/, "detached-on-win32 would silently lose this output");
+});
+
+test("a command past its timeout is killed and reported as timedOut", async () => {
+  const { runCommand } = await import("../src/evidence-mutate.js");
+  const started = Date.now();
+  const run = await runCommand('node -e "setTimeout(() => {}, 60000)"', process.cwd(), 1500);
+  const elapsed = Date.now() - started;
+  assert.equal(run.timedOut, true, "the run reports timeout");
+  assert.notEqual(run.exit, 0, "a timed-out run is never a green run");
+  assert.ok(elapsed < 30000, "the kill happens promptly, not at the sleep's length");
 });

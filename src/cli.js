@@ -2917,7 +2917,7 @@ async function main() {
   else if (cmd === "cleanup") await cmdCleanup(args);
   else if (cmd === "sync") await cmdSync(args);
   else if (cmd === "artifact") cmdArtifact(args);
-  else if (cmd === "evidence") cmdEvidence(args);
+  else if (cmd === "evidence") await cmdEvidence(args);
   else if (cmd === "project") cmdProject(args);
   else if (cmd === "inspect") { args._ = args._.length ? args._ : [args.path]; cmdInspect(args); }
   else if (cmd === "doctor") cmdDoctor(args);
