@@ -8,6 +8,7 @@ import {
   registerProject, createAttemptInStore, updateAttemptLifecycle, claimAttemptCheckout,
   getAttempt, storeProjectDir,
 } from "../src/state.js";
+import { boardSnapshot } from "../src/board.js";
 
 const CLI = resolve("src/cli.js");
 const scratch = resolve(".scratch/ne007-startup");
@@ -88,6 +89,54 @@ test("idle startup pages blocked references without choosing or changing an owne
   assert.deepEqual([...first.unresolved_work.items, ...second.unresolved_work.items].map(row => row.attempt_id), blocked.map(a => a.id));
   assert.match(f.hook(), /Unresolved work:.*7/);
   assert.match(f.run().stdout, /--unresolved-work-cursor/);
+  assert.deepEqual(snapshot(f.home), before);
+});
+
+test("unresolved work lines carry the attempt's idle days", t => {
+  const f = fixture(t);
+  const blocked = f.add("blocked-aged", { state: "blocked" });
+  const before = snapshot(f.home);
+  const output = f.json();
+  const item = output.unresolved_work.items.find(row => row.attempt_id === blocked.id);
+  assert.equal(item.idle_days, 0);
+  // The printed line names the age next to the pointer, so a session can
+  // triage stale blockers without opening attempt.json.
+  assert.match(f.run().stdout, new RegExp(`${blocked.id} · idle 0d \\(see attempt\\.json\\)`));
+  assert.deepEqual(snapshot(f.home), before);
+});
+
+test("startup idle days match the board's idle days for the same attempt", t => {
+  const f = fixture(t);
+  const blocked = f.add("blocked-parity", { state: "blocked" });
+  // An owned in-progress attempt with a pending decision gate also lands in
+  // the unresolved list, so both item kinds get checked against the board.
+  const started = f.add("started-parity", { state: "in_progress", owner: f.root, gates: { verify: { kind: "decision" } } });
+  const startup = f.json();
+  const board = boardSnapshot(f.slug, { checkout: f.root, gh: () => "[]", requireOrigin: false });
+  for (const attempt of [blocked, started]) {
+    const item = startup.unresolved_work.items.find(row => row.attempt_id === attempt.id);
+    assert.ok(item, "both attempts must appear in unresolved work");
+    const boardAttempt = board.attempts.find(row => row.id === attempt.id);
+    assert.equal(boardAttempt.idle_days, item.idle_days);
+  }
+});
+
+test("unresolved work items without readable timestamps render without an age", t => {
+  const f = fixture(t);
+  const blocked = f.add("blocked-timeless", { state: "blocked" });
+  const path = join(blocked.folder, "attempt.json");
+  const metadata = JSON.parse(readFileSync(path, "utf8"));
+  delete metadata.created_at;
+  delete metadata.updated_at;
+  writeFileSync(path, JSON.stringify(metadata));
+  const before = snapshot(f.home);
+  const output = f.json();
+  const item = output.unresolved_work.items.find(row => row.attempt_id === blocked.id);
+  assert.equal(item.idle_days, null);
+  const text = f.run().stdout;
+  const line = text.split(/\r?\n/).find(line => line.includes(blocked.id));
+  assert.match(line, /blocker: .* \(see attempt\.json\)/);
+  assert.doesNotMatch(line, /idle/);
   assert.deepEqual(snapshot(f.home), before);
 });
 
