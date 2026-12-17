@@ -2352,6 +2352,34 @@ export function claimAttemptCheckout(slug, idOrName, worktreePath, now = new Dat
   return withProgressLock(slug, () => claimAttemptCheckoutLocked(slug, idOrName, worktreePath, now));
 }
 
+// Declare (or clear) an attempt's edit scope: the optional path boundary the
+// opt-in edit guard enforces. Declared before work starts, so the boundary
+// lives in DIRF state, not in task prose. An empty or undefined list clears.
+// Path-pattern validation lives in src/scope.js; this stores the declaration.
+export function setAttemptScopeLocked(slug, idOrName, paths, now = new Date()) {
+  const attempt = getAttempt(slug, idOrName);
+  if (!attempt.tracked) throw new Error(`Attempt ${attempt.id} is historical. Start tracking it first.`);
+  let scope;
+  if (paths === undefined || paths === null || (Array.isArray(paths) && paths.length === 0)) {
+    scope = null;
+  } else {
+    if (!Array.isArray(paths)) throw new Error("scope paths must be an array of glob strings");
+    const trimmed = paths.map((entry) => String(entry).trim());
+    if (!trimmed.length || trimmed.some((entry) => !entry)) {
+      throw new Error("--paths requires at least one non-empty path pattern");
+    }
+    scope = { paths: trimmed };
+  }
+  const stored = { ...attempt, updated_at: now.toISOString() };
+  if (scope) stored.scope = scope;
+  else delete stored.scope;
+  return writeAttempt(slug, stored);
+}
+
+export function setAttemptScope(slug, idOrName, paths, now = new Date()) {
+  return withProgressLock(slug, () => setAttemptScopeLocked(slug, idOrName, paths, now));
+}
+
 function executionIsFresh(execution, now) {
   if (!execution) return false;
   const observedAt = Date.parse(execution.observed_at || 0) || 0;
