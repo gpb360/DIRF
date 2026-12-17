@@ -64,6 +64,12 @@ export interface UnresolvedWorkSummary {
   /** Present only once a blocker survives three accepted syncs without resolution. */
   escalated?: true;
   escalation_hint?: string;
+  /**
+   * Whole days since the attempt last moved, from the same definition the board
+   * uses; null when no timestamp is readable. Derived when a page is returned,
+   * so it is never part of the rows a cursor's source hash covers.
+   */
+  idle_days?: number | null;
 }
 
 export interface SummaryPage<T> {

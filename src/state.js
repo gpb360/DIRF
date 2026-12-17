@@ -1159,15 +1159,20 @@ const DAY_MS = 86_400_000;
 // The one definition of "when did this attempt last move": the newest of its
 // updated_at, created_at, observed execution time, and handoff mtime. The
 // board's idle days and the startup summaries' idle days both come from here,
-// so the two surfaces cannot disagree about the same attempt.
+// so the two surfaces cannot disagree about the same attempt. It reads both
+// record shapes: the board's rows carry `execution` and `handoff_path`, while
+// the startup summaries pass raw attempts, which store the observation as
+// `current_execution` and know their handoff only through `folder`.
 export function lastActivity(attempt) {
   let latest = 0;
-  for (const value of [attempt.updated_at, attempt.created_at, attempt.execution?.observed_at]) {
+  const execution = attempt.execution || attempt.current_execution;
+  for (const value of [attempt.updated_at, attempt.created_at, execution?.observed_at]) {
     const parsed = typeof value === "string" ? Date.parse(value) : NaN;
     if (Number.isFinite(parsed) && parsed > latest) latest = parsed;
   }
-  if (attempt.handoff_path) {
-    try { latest = Math.max(latest, statSync(attempt.handoff_path).mtimeMs); } catch { /* removed since the snapshot */ }
+  const handoffPath = attempt.handoff_path || (attempt.folder ? join(attempt.folder, "HANDOFF.md") : null);
+  if (handoffPath) {
+    try { latest = Math.max(latest, statSync(handoffPath).mtimeMs); } catch { /* removed since the snapshot */ }
   }
   return latest;
 }
@@ -1178,14 +1183,18 @@ export function attemptIdleDays(attempt, now = new Date()) {
 }
 
 // Startup summaries name unresolved work. Naming without age hides the triage
-// signal — how long the work has waited — so every item carries the idle days
-// of the attempt it points at.
-function withUnresolvedIdleDays(items, attempts) {
+// signal — how long the work has waited — so each returned row carries the
+// idle days of the attempt it points at. The age is attached after paging:
+// summaryPage hashes the rows it pages into the cursor, and a clock-derived
+// field there would expire the cursor whenever an attempt crossed a day
+// boundary, with the store unchanged.
+function unresolvedWorkPage(items, attempts, cursor, attemptId, revision, planRef) {
+  const page = summaryPage(items, cursor, attemptId, revision, "unresolved_work", planRef);
   const byId = new Map(attempts.map(attempt => [attempt.id, attempt]));
-  return items.map(item => {
+  return { ...page, items: page.items.map(item => {
     const attempt = byId.get(item.attempt_id);
     return attempt ? { ...item, idle_days: attemptIdleDays(attempt) } : item;
-  });
+  }) };
 }
 
 function blockedWorkReferences(slug, attempts) {
@@ -1303,7 +1312,7 @@ function summarizeAttempt(slug, idOrName, options, attempts) {
   unresolved.push(...blockedWorkReferences(slug, attempts));
   const revision = mapping?.revision || 0;
   const requirementPage = summaryPage(requirements, options.requirementsCursor, attempt.id, revision, "requirements", planRef);
-  const unresolvedPage = summaryPage(withUnresolvedIdleDays(unresolved, attempts), options.unresolvedWorkCursor, attempt.id, revision, "unresolved_work", planRef);
+  const unresolvedPage = unresolvedWorkPage(unresolved, attempts, options.unresolvedWorkCursor, attempt.id, revision, planRef);
   for (const entry of requirementPage.items) {
     for (const message of entry.evidence_warnings) {
       warn(/changed after acceptance/.test(message) ? "artifact_changed" : "evidence_unavailable", message, entry.source.requirement_id, detail("attempt.json"));
@@ -1326,8 +1335,8 @@ export function checkoutSummary(slug, checkout, options = {}) {
   const responsibility = attemptResponsibility(slug, checkout, { attempts });
   // One read serves ownership and the summary; the check below covers both.
   const summary = responsibility.attempt ? summarizeAttempt(slug, responsibility.attempt.id, options, attempts) : null;
-  const unresolvedWork = summary?.unresolved_work || summaryPage(withUnresolvedIdleDays(blockedWorkReferences(slug, attempts), attempts),
-    options.unresolvedWorkCursor, slug, 0, "unresolved_work", null);
+  const unresolvedWork = summary?.unresolved_work || unresolvedWorkPage(blockedWorkReferences(slug, attempts), attempts,
+    options.unresolvedWorkCursor, slug, 0, null);
   assertSummaryReadable(slug);
   if (!sameRecord(attempts, readAttempts(slug))) throw new Error("Startup source changed during the query. Retry from the first page.");
   return { attempts, responsibility, summary, unresolved_work: unresolvedWork };
