@@ -226,7 +226,8 @@ dirf host setup [--settings FILE] [--skill-dir DIR] [--skip-hook] [--skip-skill]
                                                      install SessionStart + SubagentStart hooks, the opt-in
                                                      edit guard (--guard), and the global dirf skill
 dirf host hook-snippet [--guard]                     print the hook JSON only
-dirf state guard --hook                              PreToolUse edit guard (reads the host hook payload on stdin)
+dirf state guard --hook                              PreToolUse edit guard: deny edits in a configured checkout no attempt owns,
+                                                     and edits outside an owning attempt's declared scope (opt-in via host setup --guard)
 
 # typed artifact provenance
 dirf artifact list <attempt> [--json]                list artifacts and governing versions

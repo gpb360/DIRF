@@ -4,6 +4,9 @@
 // task prose. Matching fails open: a malformed scope enforces nothing, the
 // same rule cmdStateGuard applies to its own errors.
 
+import { realpathSync } from "node:fs";
+import { isAbsolute, posix, win32 } from "node:path";
+
 const WILDCARD_RE = /[*?]/;
 const REGEX_SPECIAL_RE = /[.*+?^${}()|[\]\\]/;
 
@@ -44,34 +47,83 @@ export function declaredScopePaths(attempt) {
   return trimmed;
 }
 
-function pathMatches(path, pattern) {
-  if (globToRegExp(pattern).test(path)) return true;
+// A scope pattern names a path relative to the checkout, with forward slashes.
+// Normalize the spellings that mean the same thing (`./src/**`, `src\**`,
+// `src/`), and refuse the ones that can never match a relative target: an
+// absolute path, or `..` leaving the checkout. A stored pattern like that
+// denies every edit while looking enforced.
+export function normalizeScopePattern(pattern) {
+  const text = String(pattern).trim();
+  const unified = text.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (isAbsolute(text) || /^[a-zA-Z]:($|\/)/.test(unified) || unified.startsWith("/")) {
+    throw new Error(`scope pattern ${JSON.stringify(text)} must be relative to the checkout`);
+  }
+  const segments = unified.split("/").filter((segment) => segment && segment !== ".");
+  if (!segments.length) throw new Error("scope pattern must name a path inside the checkout");
+  if (segments.includes("..")) {
+    throw new Error(`scope pattern ${JSON.stringify(text)} must stay inside the checkout`);
+  }
+  return segments.join("/");
+}
+
+function pathMatches(path, pattern, foldCase) {
+  const target = foldCase ? path.toLowerCase() : path;
+  const glob = foldCase ? pattern.toLowerCase() : pattern;
+  if (globToRegExp(glob).test(target)) return true;
   // A wildcard-free pattern also covers everything under the named directory,
   // so `docs` means the docs tree, not just a file literally called docs.
-  if (!WILDCARD_RE.test(pattern)) return path === pattern || path.startsWith(`${pattern}/`);
+  if (!WILDCARD_RE.test(glob)) return target === glob || target.startsWith(`${glob}/`);
   return false;
 }
 
+// The edit target may not exist yet, so resolve the real path of its nearest
+// existing ancestor and append the segments below it. A path that no ancestor
+// can resolve is used as given.
+function realPath(path, paths) {
+  let current = path;
+  const tail = [];
+  for (;;) {
+    try { return paths.join(realpathSync(current), ...tail); } catch { /* not there yet */ }
+    const parent = paths.dirname(current);
+    if (parent === current) return path;
+    tail.unshift(paths.basename(current));
+    current = parent;
+  }
+}
+
 // One decision for the guard: is this edit inside the attempt's declared
-// scope? Paths are judged relative to the checkout and normalized to forward
-// slashes before matching. No scope, or a malformed one, allows everything.
-export function scopeDecision(attempt, filePath, checkoutRoot) {
+// scope? The target is judged relative to the checkout with host-aware path
+// identity, the same rules ownership applies one step earlier: the real path,
+// so a symlink or junction to the checkout is the checkout, with letter case
+// folded only where the file system ignores it. A hook path spelled
+// differently from git's canonical answer still names the same file. No
+// scope, or a malformed one, allows everything. `platform` defaults to the
+// host and exists so both path rules can be tested on any machine.
+export function scopeDecision(attempt, filePath, checkoutRoot, { platform = process.platform } = {}) {
   const patterns = declaredScopePaths(attempt);
   if (!patterns) return { allowed: true, reason: null };
-  const relative = filePath
-    ? filePath.replace(/\\/g, "/")
-    : "";
-  const checkout = checkoutRoot.replace(/\\/g, "/").replace(/\/+$/, "");
-  let target = relative.startsWith(`${checkout}/`) || relative === checkout
-    ? relative.slice(checkout.length + 1)
-    : null;
-  if (target === null || target === "" || target.startsWith("../")) {
+  const paths = platform === "win32" ? win32 : posix;
+  const foldCase = platform === "win32" || platform === "darwin";
+  const canonical = (path) => {
+    const real = realPath(path, paths);
+    return foldCase ? real.toLowerCase() : real;
+  };
+  let target = null;
+  if (filePath) {
+    // Only the host's own separator separates: on POSIX a backslash is an
+    // ordinary character, so `src\x.js` is a root-level file, not `src/x.js`.
+    const relativePath = paths.relative(canonical(checkoutRoot), canonical(filePath)).split(paths.sep).join("/");
+    if (relativePath && !paths.isAbsolute(relativePath) && relativePath !== ".." && !relativePath.startsWith("../")) {
+      target = relativePath;
+    }
+  }
+  if (target === null) {
     return {
       allowed: false,
       reason: `edit target is outside this checkout while attempt ${attempt?.id || "?"} declares the scope (${patterns.join(", ")})`,
     };
   }
-  if (patterns.some((pattern) => pathMatches(target, pattern))) return { allowed: true, reason: null };
+  if (patterns.some((pattern) => pathMatches(target, pattern, foldCase))) return { allowed: true, reason: null };
   return {
     allowed: false,
     reason: `edit target "${target}" is outside the declared scope of attempt ${attempt?.id || "?"} (${patterns.join(", ")})`,

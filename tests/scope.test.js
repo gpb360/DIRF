@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { declaredScopePaths, globToRegExp, scopeDecision } from "../src/scope.js";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { declaredScopePaths, globToRegExp, normalizeScopePattern, scopeDecision } from "../src/scope.js";
 
 // Declared attempt scope: an optional per-attempt path boundary enforced by the
 // opt-in edit guard. "Defined before the agent runs" comes from the attempt
@@ -59,8 +62,74 @@ test("scopeDecision denies paths that leave the checkout and names the scope on 
   assert.match(denied.reason, /src\/\*\*/);
 });
 
-test("scopeDecision normalizes separators before matching", () => {
-  const root = "E:\\repo";
+// `platform` is an input, so both path rules are exercised on whatever
+// machine runs the suite. CI is Linux; a developer may be on Windows.
+test("scopeDecision judges Windows separators with the Windows path rules", () => {
   const attempt = { id: "a1", scope: { paths: ["src/**"] } };
-  assert.equal(scopeDecision(attempt, "E:\\repo\\src\\a.js", root).allowed, true, "windows paths match forward-slash globs");
+  assert.equal(scopeDecision(attempt, "E:\\repo\\src\\a.js", "E:\\repo", { platform: "win32" }).allowed, true, "windows paths match forward-slash globs");
+  assert.equal(scopeDecision(attempt, "E:/repo/src/a.js", "E:\\repo", { platform: "win32" }).allowed, true, "either separator on either side");
+  assert.equal(scopeDecision(attempt, "e:\\REPO\\src\\a.js", "E:/repo", { platform: "win32" }).allowed, true, "letter case does not turn an in-scope edit away");
+});
+
+test("scopeDecision folds letter case only where the file system ignores it", () => {
+  const attempt = { id: "a1", scope: { paths: ["src/**"] } };
+  for (const platform of ["win32", "darwin"]) {
+    // A hook path spelled with another case still names the same file.
+    assert.equal(scopeDecision(attempt, "/Repo/SRC/a.js", "/repo", { platform }).allowed, true, platform);
+    // A pattern in another case still covers the tree.
+    assert.equal(scopeDecision({ ...attempt, scope: { paths: ["SRC/**"] } }, "/repo/src/a.js", "/repo", { platform }).allowed, true, platform);
+  }
+  // On a case-sensitive file system these are different paths.
+  assert.equal(scopeDecision(attempt, "/Repo/src/a.js", "/repo", { platform: "linux" }).allowed, false, "another case of the checkout is outside it");
+  assert.equal(scopeDecision(attempt, "/repo/SRC/a.js", "/repo", { platform: "linux" }).allowed, false, "another case of the scope is outside it");
+});
+
+test("scopeDecision treats a backslash as an ordinary character on POSIX", () => {
+  const attempt = { id: "a1", scope: { paths: ["src/**"] } };
+  // POSIX resolves `src\x.js` to a root-level file name, not to `src/x.js`.
+  assert.equal(scopeDecision(attempt, "/repo/src\\x.js", "/repo", { platform: "linux" }).allowed, false);
+  assert.equal(scopeDecision(attempt, "/repo/src\\..\\package.json", "/repo", { platform: "linux" }).allowed, false);
+  assert.equal(scopeDecision(attempt, "/repo/src/x.js", "/repo", { platform: "linux" }).allowed, true, "the host's own separator still separates");
+});
+
+test("scopeDecision follows a link to the checkout and judges the real path", t => {
+  const home = mkdtempSync(join(tmpdir(), "dirf-scope-real-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  const checkout = join(home, "Checkout");
+  mkdirSync(join(checkout, "src"), { recursive: true });
+  const link = join(home, "link-to-checkout");
+  symlinkSync(checkout, link, linkType);
+  const attempt = { id: "a1", scope: { paths: ["src/**"] } };
+  // The hook names the file through the link, and the file does not exist yet.
+  assert.equal(scopeDecision(attempt, join(link, "src", "new.js"), checkout).allowed, true);
+  assert.equal(scopeDecision(attempt, join(link, "package.json"), checkout).allowed, false, "still judged against the scope");
+  // A path that leaves the checkout through a link is outside it.
+  const elsewhere = join(home, "elsewhere");
+  mkdirSync(join(elsewhere, "src"), { recursive: true });
+  symlinkSync(elsewhere, join(checkout, "src", "out"), linkType);
+  const through = scopeDecision(attempt, join(checkout, "src", "out", "x.js"), checkout);
+  assert.equal(through.allowed, false);
+  assert.match(through.reason, /outside this checkout/);
+});
+
+test("normalizeScopePattern keeps the spellings that mean the same scope", () => {
+  assert.equal(normalizeScopePattern("./src/**"), "src/**", "a leading ./ is dropped");
+  assert.equal(normalizeScopePattern("src/"), "src", "a trailing slash is dropped");
+  assert.equal(normalizeScopePattern("src\\**"), "src/**", "Windows separators are folded");
+  assert.equal(normalizeScopePattern(" docs "), "docs", "trimmed");
+  assert.equal(normalizeScopePattern("src//deep/."), "src/deep", "empty and . segments are dropped");
+  assert.equal(normalizeScopePattern("**"), "**");
+});
+
+test("normalizeScopePattern refuses a pattern that can never match", () => {
+  for (const pattern of ["C:\\repo\\src\\**", "/src/**", "\\\\server\\share\\src", "c:"]) {
+    assert.throws(() => normalizeScopePattern(pattern), /must be relative to the checkout/, pattern);
+  }
+  for (const pattern of ["..", "../other/**", "src/../a"]) {
+    assert.throws(() => normalizeScopePattern(pattern), /must stay inside the checkout/, pattern);
+  }
+  for (const pattern of ["", "   ", "./", "."]) {
+    assert.throws(() => normalizeScopePattern(pattern), /must name a path inside the checkout/, JSON.stringify(pattern));
+  }
 });

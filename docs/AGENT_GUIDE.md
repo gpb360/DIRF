@@ -36,7 +36,9 @@ surfaces make discovery automatic, in order of strength:
    (`state active --hook --event SubagentStart`), because subagents never
    receive SessionStart. `--guard` adds an opt-in PreToolUse edit guard
    (`state guard --hook`): it denies Edit/Write in a configured checkout that
-   no attempt owns, and it allows the edit when its input or lookup fails.
+   no attempt owns. When the owning attempt declares a scope
+   (`dirf attempt scope <id> --paths "…"`), the guard also denies edits outside
+   those paths. It allows the edit when its input or lookup fails.
 2. **In-repo bootstrap block.** `dirf setup` appends a marker-guarded block to
    the project's `AGENTS.md` and context file. It names the one command that
    matters (`dirf state active`), the canonical store path for this project,
@@ -366,6 +368,7 @@ summary and have reconciled its existing owner and content.
 | `dirf attempt complete <id> --confirm [--run "CMD"]` | complete from the final phase after accepted decisions, required captured checks, and a current task handoff |
 | `dirf attempt gate <id> <phase> accept\|deny [--comment "…"]` | record a user-owned decision on a decision-gated phase (deny requires a comment) |
 | `dirf attempt block <id> --reason R [--wait input\|blocker]` | block an attempt; `--wait input` marks it as awaiting user input |
+| `dirf attempt scope <id> --paths "PATTERN,…" \| --clear` | declare or clear the attempt's edit boundary; the opt-in edit guard then denies edits outside those checkout-relative paths |
 | `dirf attempt observe <id> [--execution-status active\|idle\|unknown] [--file SNAPSHOT]` | trusted harness adapter refreshes the orchestrator-owned execution snapshot; requires `DIRF_ORCHESTRATOR_TOKEN` |
 | `dirf attempt abandon <id> --reason "..."` | explicitly abandon an unfinished Attempt; requires the pre-bound `DIRF_ORCHESTRATOR_TOKEN` |
 | `dirf attempt close <id> --outcome shipped [--prs N,...] [--commits SHA,...] [--evidence "note"]` | close work that shipped outside the phase lifecycle; records the evidence in `closure` and never fakes phase evidence |

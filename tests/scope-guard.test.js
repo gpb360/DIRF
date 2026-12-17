@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveProject, storeProjectDir } from "../src/state.js";
@@ -39,6 +39,42 @@ function guard(repo, env, filePath) {
   assert.equal(out.status, 0, out.stderr);
   return out.stdout.trim();
 }
+
+// The same edit, delivered from a working directory and path spelled
+// differently from the canonical checkout.
+function guardSpelled(env, cwd, filePath) {
+  const payload = JSON.stringify({ cwd, tool_name: "Edit", tool_input: { file_path: filePath } });
+  const out = run(["state", "guard", "--hook"], env, cwd, payload);
+  assert.equal(out.status, 0, out.stderr);
+  return out.stdout.trim();
+}
+
+function scopeOf(env, repo, attempt) {
+  return JSON.parse(run(["state", "get-attempt", attempt.id, "--path", repo, "--json"], env, repo).stdout).scope;
+}
+
+test("the guard allows an in-scope edit whose path is spelled with another drive-letter case", { skip: process.platform !== "win32" }, () => {
+  const { env, repo, attempt } = scopedAttemptRepo();
+  run(["attempt", "scope", attempt.id, "--paths", "src/**", "--path", repo], env, repo);
+  const lower = repo.replace(/^[A-Z]/, (letter) => letter.toLowerCase());
+  assert.notEqual(lower, repo, "the fixture needs an upper-case drive letter to re-case");
+  // Ownership passes on the case-folded identity; the scope must not then
+  // deny the same edit as outside the checkout.
+  assert.equal(guardSpelled(env, lower, join(lower, "src", "a.js")), "");
+  const denied = JSON.parse(guardSpelled(env, lower, join(lower, "package.json"))).hookSpecificOutput;
+  assert.equal(denied.permissionDecision, "deny", "the scope still applies to an out-of-scope edit");
+});
+
+test("the guard judges an edit made through a junction to the checkout by its real path", { skip: process.platform !== "win32" }, () => {
+  const { env, repo, attempt, home } = scopedAttemptRepo();
+  run(["attempt", "scope", attempt.id, "--paths", "src/**", "--path", repo], env, repo);
+  const link = join(home, "junction-to-repo");
+  symlinkSync(repo, link, "junction");
+  assert.equal(guardSpelled(env, link, join(link, "src", "a.js")), "", "an in-scope edit through the junction passes");
+  const denied = JSON.parse(guardSpelled(env, link, join(link, "package.json"))).hookSpecificOutput;
+  assert.equal(denied.permissionDecision, "deny");
+  assert.match(denied.permissionDecisionReason, /declared scope/);
+});
 
 test("a declared scope lets the guard deny out-of-scope edits and allow in-scope ones", () => {
   const { env, repo, attempt } = scopedAttemptRepo();
@@ -87,4 +123,30 @@ test("attempt scope validates its input", () => {
   const unknown = run(["attempt", "scope", "no-such-attempt", "--paths", "src/**", "--path", repo], env, repo);
   assert.notEqual(unknown.status, 0);
   assert.match(unknown.stderr, /No DIRF attempt/);
+});
+
+test("attempt scope stores patterns in one spelling and refuses the ones that can never match", () => {
+  const { env, repo, attempt } = scopedAttemptRepo();
+  // A trailing comma names nothing and is dropped; the rest are normalized.
+  const set = run(["attempt", "scope", attempt.id, "--paths", "./src/**,docs\\ ,src/,", "--path", repo], env, repo);
+  assert.equal(set.status, 0, set.stderr);
+  const expected = { paths: ["src/**", "docs", "src"] };
+  assert.deepEqual(scopeOf(env, repo, attempt), expected);
+
+  // An absolute path, or one that leaves the checkout, could never match a
+  // checkout-relative target: storing it would deny every edit.
+  for (const [pattern, message] of [["C:\\repo\\src\\**", /must be relative to the checkout/], ["../other/**", /must stay inside the checkout/]]) {
+    const refused = run(["attempt", "scope", attempt.id, "--paths", pattern, "--path", repo], env, repo);
+    assert.notEqual(refused.status, 0, pattern);
+    assert.match(refused.stderr, message);
+  }
+  assert.deepEqual(scopeOf(env, repo, attempt), expected, "a refused write leaves the stored scope as it was");
+});
+
+test("attempt scope takes either --paths or --clear, never both", () => {
+  const { env, repo, attempt } = scopedAttemptRepo();
+  const both = run(["attempt", "scope", attempt.id, "--clear", "--paths", "src/**", "--path", repo], env, repo);
+  assert.notEqual(both.status, 0);
+  assert.match(both.stderr, /not both/);
+  assert.equal(scopeOf(env, repo, attempt), null, "nothing was written");
 });

@@ -1846,7 +1846,14 @@ function cmdAttempt(args) {
     if (!args.clear && args.paths === undefined) {
       throw new Error('usage: dirf attempt scope <id> --paths "PATTERN,..." | --clear');
     }
-    const paths = args.clear ? [] : String(args.paths).split(",");
+    if (args.clear && args.paths !== undefined) {
+      throw new Error("dirf attempt scope takes either --paths or --clear, not both");
+    }
+    // An empty entry (a trailing comma) names nothing and is dropped.
+    const paths = args.clear ? [] : String(args.paths).split(",").map((item) => item.trim()).filter(Boolean);
+    if (!args.clear && !paths.length) {
+      throw new Error("--paths requires at least one non-empty path pattern");
+    }
     result = setAttemptScope(slug, id, paths);
   }
   else if (action === "close") {

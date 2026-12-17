@@ -17,6 +17,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { resolveGoverningArtifact, validateArtifactGraph, validatePlanDelta } from "./artifacts.js";
 import { addChangedFiles, compactProgressLists, historyEntries, mergeProgressHistory, parseCurrentHandoff, updateProgressSection } from "./handoff-update.js";
+import { normalizeScopePattern } from "./scope.js";
 import { parseSummaryCursor, SUMMARY_PAGE_SIZE, validateRequirementMappingUpdate } from "./summary-validation.js";
 // The review-json built-in check enforces the real review artifact schema —
 // the one the pr-review playbook's declared validation (`dirf review ready
@@ -2355,8 +2356,11 @@ export function claimAttemptCheckout(slug, idOrName, worktreePath, now = new Dat
 // Declare (or clear) an attempt's edit scope: the optional path boundary the
 // opt-in edit guard enforces. Declared before work starts, so the boundary
 // lives in DIRF state, not in task prose. An empty or undefined list clears.
-// Path-pattern validation lives in src/scope.js; this stores the declaration.
-export function setAttemptScopeLocked(slug, idOrName, paths, now = new Date()) {
+// Patterns are normalized and refused here, on write, when they could never
+// match (src/scope.js owns the rule), so a stored scope always names
+// something. A boundary declaration is not work: it leaves updated_at alone,
+// so a gated completion still sees the task handoff as current.
+export function setAttemptScopeLocked(slug, idOrName, paths) {
   const attempt = getAttempt(slug, idOrName);
   if (!attempt.tracked) throw new Error(`Attempt ${attempt.id} is historical. Start tracking it first.`);
   let scope;
@@ -2368,16 +2372,16 @@ export function setAttemptScopeLocked(slug, idOrName, paths, now = new Date()) {
     if (!trimmed.length || trimmed.some((entry) => !entry)) {
       throw new Error("--paths requires at least one non-empty path pattern");
     }
-    scope = { paths: trimmed };
+    scope = { paths: trimmed.map(normalizeScopePattern) };
   }
-  const stored = { ...attempt, updated_at: now.toISOString() };
+  const stored = { ...attempt };
   if (scope) stored.scope = scope;
   else delete stored.scope;
   return writeAttempt(slug, stored);
 }
 
-export function setAttemptScope(slug, idOrName, paths, now = new Date()) {
-  return withProgressLock(slug, () => setAttemptScopeLocked(slug, idOrName, paths, now));
+export function setAttemptScope(slug, idOrName, paths) {
+  return withProgressLock(slug, () => setAttemptScopeLocked(slug, idOrName, paths));
 }
 
 function executionIsFresh(execution, now) {
