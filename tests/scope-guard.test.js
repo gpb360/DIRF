@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveProject, storeProjectDir } from "../src/state.js";
@@ -53,16 +53,34 @@ function scopeOf(env, repo, attempt) {
   return JSON.parse(run(["state", "get-attempt", attempt.id, "--path", repo, "--json"], env, repo).stdout).scope;
 }
 
-test("the guard allows an in-scope edit whose path is spelled with another drive-letter case", { skip: process.platform !== "win32" }, () => {
+test("the guard allows an in-scope edit whose path is spelled with another drive-letter case", { skip: process.platform !== "win32" }, t => {
   const { env, repo, attempt } = scopedAttemptRepo();
+  if (!/^[a-zA-Z]:/.test(repo)) {
+    t.skip("the temporary path is not on a drive letter");
+    return;
+  }
   run(["attempt", "scope", attempt.id, "--paths", "src/**", "--path", repo], env, repo);
-  const lower = repo.replace(/^[A-Z]/, (letter) => letter.toLowerCase());
-  assert.notEqual(lower, repo, "the fixture needs an upper-case drive letter to re-case");
+  // Re-case the drive letter whichever way the temporary path spells it.
+  const recased = /^[a-z]/.test(repo)
+    ? repo.replace(/^[a-z]/, (letter) => letter.toUpperCase())
+    : repo.replace(/^[A-Z]/, (letter) => letter.toLowerCase());
+  assert.notEqual(recased, repo);
   // Ownership passes on the case-folded identity; the scope must not then
   // deny the same edit as outside the checkout.
-  assert.equal(guardSpelled(env, lower, join(lower, "src", "a.js")), "");
-  const denied = JSON.parse(guardSpelled(env, lower, join(lower, "package.json"))).hookSpecificOutput;
+  assert.equal(guardSpelled(env, recased, join(recased, "src", "a.js")), "");
+  const denied = JSON.parse(guardSpelled(env, recased, join(recased, "package.json"))).hookSpecificOutput;
   assert.equal(denied.permissionDecision, "deny", "the scope still applies to an out-of-scope edit");
+});
+
+test("the guard denies an edit through a junction to nowhere, because the write lands outside the checkout", { skip: process.platform !== "win32" }, () => {
+  const { env, repo, attempt, home } = scopedAttemptRepo();
+  run(["attempt", "scope", attempt.id, "--paths", "src/**", "--path", repo], env, repo);
+  mkdirSync(join(repo, "src"), { recursive: true });
+  // The link's name sits inside the scope. Its target does not exist yet.
+  symlinkSync(join(home, "not-created-yet"), join(repo, "src", "escape"), "junction");
+  const denied = JSON.parse(guard(repo, env, join("src", "escape", "new.js"))).hookSpecificOutput;
+  assert.equal(denied.permissionDecision, "deny");
+  assert.match(denied.permissionDecisionReason, /outside this checkout/);
 });
 
 test("the guard judges an edit made through a junction to the checkout by its real path", { skip: process.platform !== "win32" }, () => {

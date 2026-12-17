@@ -113,6 +113,28 @@ test("scopeDecision follows a link to the checkout and judges the real path", t 
   assert.match(through.reason, /outside this checkout/);
 });
 
+test("scopeDecision judges a link to nowhere by where it points, not by its name", t => {
+  const home = mkdtempSync(join(tmpdir(), "dirf-scope-dangling-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  const checkout = join(home, "Checkout");
+  mkdirSync(join(checkout, "src"), { recursive: true });
+  const attempt = { id: "a1", scope: { paths: ["src/**"] } };
+  // None of the targets exist yet, so each link resolves to nothing. An edit
+  // through one still lands at that target.
+  symlinkSync(join(home, "outside"), join(checkout, "src", "escape"), linkType);
+  const escaped = scopeDecision(attempt, join(checkout, "src", "escape", "new.js"), checkout);
+  assert.equal(escaped.allowed, false);
+  assert.match(escaped.reason, /outside this checkout/);
+  symlinkSync(join(checkout, "docs"), join(checkout, "src", "tospec"), linkType);
+  const outOfScope = scopeDecision(attempt, join(checkout, "src", "tospec", "new.md"), checkout);
+  assert.equal(outOfScope.allowed, false, "a target inside the checkout but outside the scope");
+  assert.match(outOfScope.reason, /outside the declared scope/);
+  symlinkSync(join(checkout, "src", "real"), join(checkout, "src", "alias"), linkType);
+  const inScope = scopeDecision(attempt, join(checkout, "src", "alias", "new.js"), checkout);
+  assert.equal(inScope.allowed, true, "a target inside the scope is in scope");
+});
+
 test("normalizeScopePattern keeps the spellings that mean the same scope", () => {
   assert.equal(normalizeScopePattern("./src/**"), "src/**", "a leading ./ is dropped");
   assert.equal(normalizeScopePattern("src/"), "src", "a trailing slash is dropped");
@@ -123,7 +145,8 @@ test("normalizeScopePattern keeps the spellings that mean the same scope", () =>
 });
 
 test("normalizeScopePattern refuses a pattern that can never match", () => {
-  for (const pattern of ["C:\\repo\\src\\**", "/src/**", "\\\\server\\share\\src", "c:"]) {
+  // `C:src` is drive-relative: it names a path on that drive, not in the checkout.
+  for (const pattern of ["C:\\repo\\src\\**", "C:src\\**", "/src/**", "\\\\server\\share\\src", "c:"]) {
     assert.throws(() => normalizeScopePattern(pattern), /must be relative to the checkout/, pattern);
   }
   for (const pattern of ["..", "../other/**", "src/../a"]) {

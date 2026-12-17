@@ -4,11 +4,14 @@
 // task prose. Matching fails open: a malformed scope enforces nothing, the
 // same rule cmdStateGuard applies to its own errors.
 
-import { realpathSync } from "node:fs";
+import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { isAbsolute, posix, win32 } from "node:path";
 
 const WILDCARD_RE = /[*?]/;
 const REGEX_SPECIAL_RE = /[.*+?^${}()|[\]\\]/;
+// Links followed while resolving one path. A cycle exhausts it; nothing can
+// be written through a cyclic link anyway.
+const MAX_LINK_HOPS = 40;
 
 // The minimal glob grammar: `*` stays inside one path segment, `?` matches one
 // character, `**` crosses segments. `**/` also matches zero directories, so
@@ -50,12 +53,15 @@ export function declaredScopePaths(attempt) {
 // A scope pattern names a path relative to the checkout, with forward slashes.
 // Normalize the spellings that mean the same thing (`./src/**`, `src\**`,
 // `src/`), and refuse the ones that can never match a relative target: an
-// absolute path, or `..` leaving the checkout. A stored pattern like that
-// denies every edit while looking enforced.
+// absolute path, a drive-relative one (`C:src`), or `..` leaving the
+// checkout. A stored pattern like that denies every edit while looking
+// enforced.
 export function normalizeScopePattern(pattern) {
   const text = String(pattern).trim();
   const unified = text.replace(/\\/g, "/").replace(/\/+$/, "");
-  if (isAbsolute(text) || /^[a-zA-Z]:($|\/)/.test(unified) || unified.startsWith("/")) {
+  // Any leading drive letter is refused, not only `C:/`: `C:src` is relative
+  // to the current directory of that drive, never to the checkout.
+  if (isAbsolute(text) || /^[a-zA-Z]:/.test(unified) || unified.startsWith("/")) {
     throw new Error(`scope pattern ${JSON.stringify(text)} must be relative to the checkout`);
   }
   const segments = unified.split("/").filter((segment) => segment && segment !== ".");
@@ -76,16 +82,37 @@ function pathMatches(path, pattern, foldCase) {
   return false;
 }
 
+// Where a link points when its target does not exist. realpath fails on such
+// a link, yet an edit through it lands at the target, so the target is what
+// must be judged. Null when the path is not a link, or cannot be read.
+function danglingLinkTarget(path, paths) {
+  try {
+    return lstatSync(path).isSymbolicLink() ? paths.resolve(paths.dirname(path), readlinkSync(path)) : null;
+  } catch {
+    return null;
+  }
+}
+
 // The edit target may not exist yet, so resolve the real path of its nearest
-// existing ancestor and append the segments below it. A path that no ancestor
-// can resolve is used as given.
+// existing ancestor and append the segments below it. A link to nowhere is
+// followed to where it points, not kept as a name of its own. A path that no
+// ancestor can resolve is used as given.
 function realPath(path, paths) {
   let current = path;
   const tail = [];
+  let links = 0;
+  // Each pass either follows one link (bounded above) or moves one level up
+  // (a shorter path every time), so the walk always ends.
   for (;;) {
-    try { return paths.join(realpathSync(current), ...tail); } catch { /* not there yet */ }
+    try { return paths.join(realpathSync(current), ...tail); } catch { /* not resolvable yet */ }
+    const target = danglingLinkTarget(current, paths);
+    if (target && links < MAX_LINK_HOPS) {
+      links += 1;
+      current = target;
+      continue;
+    }
     const parent = paths.dirname(current);
-    if (parent === current) return path;
+    if (parent === current) return paths.join(current, ...tail);
     tail.unshift(paths.basename(current));
     current = parent;
   }
