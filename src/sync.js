@@ -155,7 +155,11 @@ export function syncHint(slug, { checkout, gh = defaultGh, now = new Date(), env
     const snapshot = syncSnapshot(slug, { checkout, gh: quickGh, now, closedPrLimit: HINT_CLOSED_PR_LIMIT, lookupMissing: false, ...(cli !== undefined ? { cli } : {}) });
     const parts = [];
     const shipped = snapshot.github.available ? snapshot.close.length + snapshot.review.length : 0;
-    if (shipped) parts.push(`${shipped} attempt(s) shipped on GitHub but still open`);
+    // The hint skips per-PR lookups by design, so its count is a floor, not a
+    // fact: PRs beyond the closed-PR limit or named in handoffs but absent
+    // from the lists stay uncounted. Phrase it as a bound; `dirf sync` states
+    // the verified number.
+    if (shipped) parts.push(`at least ${shipped} attempt(s) shipped on GitHub but still open`);
     if (snapshot.untracked_merged_prs.length) parts.push(`${snapshot.untracked_merged_prs.length} merged PR(s) in the last ${snapshot.since_days}d that no attempt records`);
     const cliText = cliLine(snapshot.cli);
     if (!parts.length && !cliText) return null;
