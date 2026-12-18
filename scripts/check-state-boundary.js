@@ -8,7 +8,10 @@
 // (for example storeHome()), never construct it themselves.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const OWNER = "src/state.js";
 
@@ -42,7 +45,7 @@ export function scanSourceDir(dir) {
 }
 
 function main() {
-  const srcDir = join(process.cwd(), "src");
+  const srcDir = join(root, "src");
   const findings = scanSourceDir(srcDir);
   if (findings.length > 0) {
     console.error("state boundary violations (only src/state.js may touch the canonical store):");
