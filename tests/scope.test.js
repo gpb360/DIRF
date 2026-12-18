@@ -31,7 +31,26 @@ test("declaredScopePaths accepts only a non-empty array of non-empty strings", (
   assert.equal(declaredScopePaths({ scope: { paths: "src" } }), null, "a string is not a list");
   assert.equal(declaredScopePaths({ scope: { paths: ["src", ""] } }), null, "one bad entry voids the scope");
   assert.equal(declaredScopePaths({ scope: { paths: ["src", 42] } }), null, "a non-string voids the scope");
-  assert.deepEqual(declaredScopePaths({ scope: { paths: [" src/ ", "docs/**"] } }), ["src/", "docs/**"], "entries are trimmed");
+  assert.deepEqual(declaredScopePaths({ scope: { paths: [" src/ ", "docs/**"] } }), ["src", "docs/**"], "entries are trimmed and normalized, as on write");
+});
+
+test("declaredScopePaths applies the write-time rule to a stored scope", () => {
+  // A scope written by hand, past the CLI, is normalized before it is
+  // enforced: the spellings the CLI folds mean the same boundary here.
+  assert.deepEqual(declaredScopePaths({ scope: { paths: ["./src/", "docs\\"] } }), ["src", "docs"]);
+  // One entry the write path would refuse voids the whole declaration.
+  for (const paths of [["src/**", "C:\\repo\\src\\**"], ["../x/**"], ["/src/**"]]) {
+    assert.equal(declaredScopePaths({ scope: { paths } }), null, JSON.stringify(paths));
+  }
+});
+
+test("scopeDecision enforces a hand-written spelling as the CLI would have stored it", () => {
+  const attempt = { id: "a1", scope: { paths: ["./src/"] } };
+  assert.equal(scopeDecision(attempt, "E:/repo/src/a.js", "E:/repo").allowed, true, "a leading ./ and a trailing slash still name the src tree");
+  // A pattern that can never match is no scope, not a boundary that denies
+  // every edit.
+  const dead = { id: "a1", scope: { paths: ["C:\\repo\\src\\**"] } };
+  assert.equal(scopeDecision(dead, "E:/repo/package.json", "E:/repo").allowed, true);
 });
 
 test("scopeDecision allows everything when no enforceable scope is declared", () => {

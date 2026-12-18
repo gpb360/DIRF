@@ -58,7 +58,7 @@ import { bindingsFromPlan, refreshSkillBindings } from "./skill-bindings.js";
 import { runSteCheck } from "./ste.js";
 import { applyCleanup, boardSnapshot, cleanupPlan, formatBoard, formatCleanupPlan, unfinishedWorkNotice } from "./board.js";
 import { applySync, formatSync, syncHint, syncSnapshot } from "./sync.js";
-import { scopeDecision } from "./scope.js";
+import { declaredScopePaths, scopeDecision } from "./scope.js";
 
 const MERGED_REVIEW_NEXT = "Confirm the merged work is complete, then record completion or a new next step.";
 
@@ -648,6 +648,9 @@ function publicAttemptForSlug(slug, attempt, context = null) {
   } catch (error) {
     gateError = error.message;
   }
+  // The boundary in force, not the stored text: a stored pattern that cannot
+  // match voids the scope (src/scope.js), so the guard would ignore it.
+  const scope = declaredScopePaths(attempt);
   return {
     id: attempt.id,
     name: attempt.name,
@@ -666,7 +669,7 @@ function publicAttemptForSlug(slug, attempt, context = null) {
     closure: attempt.closure || null,
     wait: attempt.wait || null,
     worktree_path: attempt.worktree_path || null,
-    scope: attempt.scope || null,
+    scope: scope ? { paths: scope } : null,
     gates,
     ...(gateError ? { gate_error: gateError } : {}),
     pending_gates: gates.filter(gateIsPending).map((gate) => gate.phase),
@@ -1844,7 +1847,10 @@ function cmdAttempt(args) {
     // Comma-separated globs, judged by the opt-in edit guard relative to the
     // owned checkout. See src/scope.js for the matching grammar.
     if (!args.clear && args.paths === undefined) {
-      throw new Error('usage: dirf attempt scope <id> --paths "PATTERN,..." | --clear');
+      throw new Error([
+        'usage: dirf attempt scope <id> --paths "PATTERN,..." | --clear',
+        "Patterns are relative to the checkout. A comma separates patterns: write ? for a comma inside a name (a?b.js), and ./ before a name that starts with -- (./--name).",
+      ].join("\n"));
     }
     if (args.clear && args.paths !== undefined) {
       throw new Error("dirf attempt scope takes either --paths or --clear, not both");
@@ -2512,7 +2518,7 @@ Usage:
                                                       (advance: [--run "CMD" | --evidence "TEXT"] [--strict] [--auto] — gated attempts complete only with captured --run/built-in evidence and a synced handoff)
                                                       (complete: --confirm [--evidence "CMD" [--output F]] [--strict])
                                                       (gate <phase> accept|deny [--comment "..."]; block [--wait input|blocker])
-                                                      (scope: [--paths "PATTERN,..." | --clear] — declare or clear the attempt's edit boundary; enforced by the opt-in edit guard)
+                                                      (scope: [--paths "PATTERN,..." | --clear] — declare or clear the attempt's edit boundary; enforced by the opt-in edit guard. A comma separates patterns: write ? for a comma inside a name, and ./ before a name that starts with --)
                                                       (close: --outcome shipped [--prs 12,13] [--commits SHA,...] [--evidence "note"] — shipped work without faked phase evidence)
                                                       (abandon: --reason "..." + DIRF_ORCHESTRATOR_TOKEN; observe: trusted harness env + DIRF_ORCHESTRATOR_TOKEN + active|idle|unknown [--file SNAPSHOT] [--transfer-reason "..."])
                                                       (sync-from-handoff: backfill done from handoff evidence; no id = all)

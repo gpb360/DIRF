@@ -39,23 +39,29 @@ export function globToRegExp(glob) {
   return new RegExp(`^${pattern}$`);
 }
 
-// A scope enforces only when it is a non-empty list of non-empty strings. One
-// bad entry voids the whole declaration: half-enforced boundaries are worse
-// than none. Entries come back trimmed.
+// A scope enforces only when it is a non-empty list of non-empty strings and
+// every entry passes the rule the write path applies: each one is normalized
+// the same way here, and one entry the write path would refuse voids the whole
+// declaration. Half-enforced boundaries are worse than none. A scope written
+// by hand, past the CLI, then enforces the boundary it names or nothing; it
+// can never deny every edit.
 export function declaredScopePaths(attempt) {
   const paths = attempt?.scope?.paths;
   if (!Array.isArray(paths) || !paths.length) return null;
-  const trimmed = paths.map((entry) => (typeof entry === "string" ? entry.trim() : ""));
-  if (trimmed.some((entry) => !entry)) return null;
-  return trimmed;
+  if (paths.some((entry) => typeof entry !== "string" || !entry.trim())) return null;
+  try {
+    return paths.map((entry) => normalizeScopePattern(entry));
+  } catch {
+    return null;
+  }
 }
 
 // A scope pattern names a path relative to the checkout, with forward slashes.
 // Normalize the spellings that mean the same thing (`./src/**`, `src\**`,
 // `src/`), and refuse the ones that can never match a relative target: an
 // absolute path, a drive-relative one (`C:src`), or `..` leaving the
-// checkout. A stored pattern like that denies every edit while looking
-// enforced.
+// checkout. The rule runs on write and again on read, so a stored pattern like
+// that never enforces.
 export function normalizeScopePattern(pattern) {
   const text = String(pattern).trim();
   const unified = text.replace(/\\/g, "/").replace(/\/+$/, "");
