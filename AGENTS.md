@@ -38,7 +38,8 @@ node --test                    # run the suite
 
 ## Where things live
 
-- `src/state.js` — **the only module that reads/writes canonical state.** Slug
+- `src/state.js` — **the only module that reads/writes canonical state**
+  (enforced by `npm run check:boundary`). Slug
   derivation, registry, handoff, attempts, migration, conflict
   contract. CLI + MCP are thin shells over this.
 - `src/cli.js` — the entry point and command dispatcher.
@@ -81,3 +82,4 @@ node --test                    # run the suite
 - `docs/design/central-state.md`
 - `docs/adr/0001-external-dirf-flow-board.md`
 - `docs/writing-great-playbooks.md`
+
