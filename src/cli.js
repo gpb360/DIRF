@@ -2360,7 +2360,12 @@ function parse(argv) {
     if (a === "--skill-dir") { out.skillDir = rest[++i]; continue; }
     if (a === "--skip-hook") { out.skipHook = true; continue; }
     if (a === "--guard") { out.guard = true; continue; }
-    if (a === "--paths") { out.paths = rest[++i]; continue; }
+    if (a === "--paths") {
+      const value = rest[++i];
+      if (!value || value.startsWith("--")) throw new Error("--paths requires a value");
+      out.paths = value;
+      continue;
+    }
     if (a === "--clear") { out.clear = true; continue; }
     if (a === "--allow-advisory") { out.allowAdvisory = true; continue; }
     if (a === "--event") {

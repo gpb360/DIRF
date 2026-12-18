@@ -141,6 +141,13 @@ test("attempt scope validates its input", () => {
   const unknown = run(["attempt", "scope", "no-such-attempt", "--paths", "src/**", "--path", repo], env, repo);
   assert.notEqual(unknown.status, 0);
   assert.match(unknown.stderr, /No DIRF attempt/);
+  // A --prefixed token after --paths is a mis-ordered flag (the documented
+  // --clear invocation, misspelled), not a pattern. Storing it would arm a
+  // scope that matches nothing and deny every edit.
+  const flag = run(["attempt", "scope", attempt.id, "--paths", "--clear", "--path", repo], env, repo);
+  assert.notEqual(flag.status, 0);
+  assert.match(flag.stderr, /--paths requires a value/);
+  assert.equal(scopeOf(env, repo, attempt), null, "nothing was written");
 });
 
 test("attempt scope stores patterns in one spelling and refuses the ones that can never match", () => {
