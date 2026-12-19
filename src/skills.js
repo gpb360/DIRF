@@ -727,7 +727,7 @@ export function resolveAgentSkills(agentName, agentSkillRefs, baselineSkillRefs,
     const item = {
       name: ref,
       status: incomplete ? SKILL_STATUS.incomplete : installed ? SKILL_STATUS.installed : SKILL_STATUS.recommended,
-      summary: entry.summary || (installed ? installed.description || "" : ""),
+      summary: (installed ? installed.description || "" : "") || entry.summary,
       category: entry.category || "",
       ...(incomplete ? { missing_files: missingSkillFiles(installed) } : {}),
     };

@@ -12,8 +12,9 @@ capabilities: ["playbook authoring", "workflow design"]
 # Author the missing playbook
 
 Routing missed, or matched on a generic keyword. The gap is
-coordination state, not intelligence: the model already knows how to
-do the work. Skills are a fallback for behavior worth pinning; a
+coordination state, not method: prefer to improvise and log, and reach
+for a playbook only when the shape recurs. Skills are a fallback for
+behavior worth pinning; a
 playbook exists for what neither the model nor a skill can carry —
 phases, gates, evidence, handoffs, and resumability across sessions.
 This skill assesses whether that structure is genuinely needed and,
@@ -36,8 +37,8 @@ intelligence or performance is never an acceptable trade.
    This is the evidence a reviewer needs; drafting without it
    repeats blind.
 3. Derive the workflow from the work, not from an existing playbook.
-   Phases are outcome checkpoints the model would want anyway;
-   contracts name who owns each outcome; gates sit only where a
+   Phases are outcome checkpoints, never steps; contracts name who
+   owns each outcome; gates sit only where a
    person must actually decide. If the derived shape would rule out
    a better method next time, it is too specific — describe
    outcomes, never steps. The authoring guide's mechanical rules

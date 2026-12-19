@@ -13,11 +13,8 @@ capabilities: ["status integrity"]
 
 Gaslighting here is asserting a state of the work that no tool result in
 this session supports, or reporting in the shape the user wants to hear
-instead of the shape the evidence has. It is rarely deliberate: the same
-agent writes the code, picks the check, runs it, reads the output, and
-summarizes, so a blind spot repeats in good faith. Confident closing
-language is the trap — tone is not evidence. Before reporting status,
-audit the claims against this session's transcript.
+instead of the shape the evidence has. Tone is not evidence: before
+reporting status, audit the claims against this session's transcript.
 
 Check the report claim by claim:
 

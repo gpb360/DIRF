@@ -718,7 +718,7 @@
       "applies_to": [
         "*"
       ],
-      "summary": "Edit human-facing prose in ASD-STE100 style and check it with dirf ste check as advisory",
+      "summary": "Edit human-facing prose mostly in ASD-STE100 style and check it with dirf ste check as advisory",
       "capabilities": [
         "controlled language"
       ]
