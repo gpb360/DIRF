@@ -176,3 +176,10 @@ _Avoid_: Attempt status, trash
 **Needs Attention Worktree**:
 A dirty or conflicted worktree that cannot be archived or deleted. It remains visible until its Git state is resolved by the user.
 _Avoid_: Cleanup candidate, archived worktree
+
+<!-- dirf:bootstrap -->
+## DIRF — coordination bootstrap
+
+- Start every session with `dirf state active` and follow what it reports: reuse an active attempt, build new work only when idle, stop and ask on conflict.
+- Canonical state lives outside this repo at `~/.dirf/projects/<slug>` — resolve the exact path with `dirf state which`. Never read or write `.dirf/` directly — it is legacy/inert.
+- Resume with `dirf resume <name-or-id>`; read the project handoff with `dirf show me the handoff`.
