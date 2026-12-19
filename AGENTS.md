@@ -38,7 +38,8 @@ node --test                    # run the suite
 
 ## Where things live
 
-- `src/state.js` — **the only module that reads/writes canonical state.** Slug
+- `src/state.js` — **the only module that reads/writes canonical state**
+  (enforced by `npm run check:boundary`). Slug
   derivation, registry, handoff, attempts, migration, conflict
   contract. CLI + MCP are thin shells over this.
 - `src/cli.js` — the entry point and command dispatcher.
@@ -81,3 +82,10 @@ node --test                    # run the suite
 - `docs/design/central-state.md`
 - `docs/adr/0001-external-dirf-flow-board.md`
 - `docs/writing-great-playbooks.md`
+
+<!-- dirf:bootstrap -->
+## DIRF — coordination bootstrap
+
+- Start every session with `dirf state active` and follow what it reports: reuse an active attempt, build new work only when idle, stop and ask on conflict.
+- Canonical state lives outside this repo at `~/.dirf/projects/<slug>` — resolve the exact path with `dirf state which`. Never read or write `.dirf/` directly — it is legacy/inert.
+- Resume with `dirf resume <name-or-id>`; read the project handoff with `dirf show me the handoff`.

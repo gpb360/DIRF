@@ -18,6 +18,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import { loadJson, SKILLS, ROOT, isMaterializedCopy } from "./paths.js";
 import { loadUnit } from "./folders.js";
+import { storeHome } from "./state.js";
 
 // Home roots (resolved at call time). By default only the running host's own
 // roots are scanned: `.agents/skills` (shared by Claude and Codex) plus the
@@ -694,7 +695,7 @@ export function enrichDiscovered(discovered) {
 }
 
 export function loadTrustedSources(projectRoot) {
-  const files = [{ path: join(homedir(), ".dirf", "trusted-sources.json"), provider: "host" }];
+  const files = [{ path: join(storeHome(), "trusted-sources.json"), provider: "host" }];
   if (projectRoot) files.push({ path: join(projectRoot, ".dirf", "trusted-sources.json"), provider: "project" });
   const sources = [];
   for (const file of files) {

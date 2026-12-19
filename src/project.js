@@ -56,16 +56,20 @@ function writeMissing(root, relativePath, content, created) {
 // The block is append-only: existing content is never rewritten, and the
 // marker makes re-injection a no-op. Content is deliberately portable — the
 // generic store path resolves on every machine, so nothing machine-specific
-// (usernames, absolute paths) leaks into committed files.
+// (usernames, absolute paths, the store slug) leaks into committed files.
+// The slug is left as a placeholder because it embeds the repository folder
+// name, which is the legacy package identifier for this checkout — naming it
+// in committed host files trips the publication boundary. `dirf state which`
+// resolves the real slug on the machine where the repo is checked out.
 export const BOOTSTRAP_MARKER = "<!-- dirf:bootstrap -->";
 
-export function bootstrapBlock(slug) {
+export function bootstrapBlock() {
   return [
     BOOTSTRAP_MARKER,
     "## DIRF — coordination bootstrap",
     "",
     "- Start every session with `dirf state active` and follow what it reports: reuse an active attempt, build new work only when idle, stop and ask on conflict.",
-    `- Canonical state lives outside this repo at \`~/.dirf/projects/${slug}/\` — resolve the exact path with \`dirf state which\`. Never read or write \`.dirf/\` directly — it is legacy/inert.`,
+    `- Canonical state lives outside this repo at \`~/.dirf/projects/<slug>\` — resolve the exact path with \`dirf state which\`. Never read or write \`.dirf/\` directly — it is legacy/inert.`,
     "- Resume with `dirf resume <name-or-id>`; read the project handoff with `dirf show me the handoff`.",
     "",
   ].join("\n");
@@ -205,7 +209,7 @@ export function setupProject(root = process.cwd(), options = {}) {
   // Agent-facing discovery: a marker-guarded pointer so a fresh agent (or a
   // different model/CLI) finds the store and the one command that matters
   // without grepping the repo for state.
-  const bootstrap = bootstrapBlock(slug);
+  const bootstrap = bootstrapBlock();
   ensureBootstrapBlock(root, contextPath, bootstrap, created, updated);
   ensureBootstrapBlock(root, "AGENTS.md", bootstrap, created, updated);
   return { root, slug, config: loadProjectConfig(root), created, updated };
