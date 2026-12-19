@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAttempt, findAttempt, listAttempts, loadProjectConfig, repositoryIdentity, setupProject } from "../src/project.js";
+import { bootstrapBlock, createAttempt, findAttempt, listAttempts, loadProjectConfig, repositoryIdentity, setupProject } from "../src/project.js";
 
 function project() {
   return mkdtempSync(join(tmpdir(), "dirf-project-"));
@@ -56,6 +56,16 @@ test("setup reuses existing context and ADR locations without overwriting", () =
   assert.ok(context.startsWith("existing context\n"), "existing content is preserved");
   assert.ok(context.includes("dirf:bootstrap"), "bootstrap block is appended, never a rewrite");
   assert.ok(readFileSync(join(root, "AGENTS.md"), "utf8").includes("dirf:bootstrap"));
+});
+
+test("the bootstrap block leaves the store slug a placeholder", () => {
+  // The slug embeds the repository folder name — the legacy package
+  // identifier for this checkout — so committed host files must not name it.
+  // `dirf state which` resolves the real slug at run time.
+  const block = bootstrapBlock();
+  assert.match(block, /~\/\.dirf\/projects\/<slug>/, "store path keeps the <slug> placeholder");
+  const legacyIdentifier = ["a", "mf", "-", "dirf"].join("");
+  assert.ok(!block.includes(legacyIdentifier), "no legacy package identifier in injected prose");
 });
 
 test("setup validates and stores a custom context reserve", () => {
