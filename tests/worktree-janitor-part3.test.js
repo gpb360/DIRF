@@ -1,14 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
-import { inspectProjectWorktrees, registerProject } from "../src/state.js";
-import { applyJanitor, formatBinReport, formatJanitorReport, listBin, planJanitor, purgeBin, restoreFromBin, worktreeOwner } from "../src/worktree-janitor.js";
-import { DAY, IDENTITY, git, fixture, find, looseBranch, squashMerge, branchPlan, snapshot, reflog } from "./helpers/worktree-janitor-harness.js";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { applyJanitor, formatBinReport, formatJanitorReport, listBin, restoreFromBin } from "../src/worktree-janitor.js";
+import { git, fixture, find } from "./helpers/worktree-janitor-harness.js";
 
 test("an idle worktree sheds node_modules before it is old enough to remove", () => {
   const fx = fixture();

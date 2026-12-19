@@ -1,11 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { CLI, TIMEOUT, run, writeSkill, writeAgent } from "./helpers/cli-grill-e2e-harness.js";
+import { dirname, join } from "node:path";
+import { TIMEOUT, run, writeSkill, writeAgent } from "./helpers/cli-grill-e2e-harness.js";
 
 test("Grill Me builds, renders, resumes, and respects its decision and soft gates", () => {
   const home = mkdtempSync(join(tmpdir(), "dirf-grill-home-"));

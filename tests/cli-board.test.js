@@ -1,10 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { CLI, GREEN, FAKE_GH, review, fixture } from "./helpers/cli-board-harness.js";
+import { fixture } from "./helpers/cli-board-harness.js";
 
 test("dirf board --json shows the attempt, its PR, and review confidence at the current head", () => {
   const f = fixture();

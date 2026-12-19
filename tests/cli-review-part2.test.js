@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { CLI, HOME, git, run, reviewFor, roundsRepo, normalizedPath, registeredProject, subfolderAndWorktree, legacyRepo, hostRepo, ladderState } from "./helpers/cli-review-harness.js";
+import { HOME, git, run, reviewFor, roundsRepo, registeredProject, subfolderAndWorktree, hostRepo, ladderState } from "./helpers/cli-review-harness.js";
 
 test("the store owns the review countdown for each pull request", () => {
   const work = mkdtempSync(join(tmpdir(), "dirf-rounds-"));

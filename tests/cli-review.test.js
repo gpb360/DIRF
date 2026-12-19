@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { CLI, HOME, git, run, reviewFor, roundsRepo, normalizedPath, registeredProject, subfolderAndWorktree, legacyRepo, hostRepo, ladderState } from "./helpers/cli-review-harness.js";
+import { HOME, git, run, reviewFor, roundsRepo, registeredProject, legacyRepo, ladderState } from "./helpers/cli-review-harness.js";
 
 test("dirf review ready checks the local range and live pull-request commit", () => {
   const root = mkdtempSync(join(tmpdir(), "dirf-review-"));
