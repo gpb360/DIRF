@@ -1,72 +1,80 @@
 ---
 name: playbook-authoring
 kind: skill
-description: "Draft a new playbook when routing cannot match the task, probe it against the router, and propose saving it through a decision gate"
+description: "Assess whether an unmatched task genuinely needs a new playbook, derive the best workflow for it, and propose saving it through a decision gate"
 uses: []
 details: []
-inputs: ["the task description that failed to route", "the router's match evidence — playbook chosen, score, matched keywords", "docs/writing-great-playbooks.md"]
-outputs: ["a drafted playbook that routes the failed task correctly without stealing existing routes, proposed for save at a decision gate", "the failing-route evidence recorded before drafting"]
-capabilities: ["playbook authoring", "routing probes"]
+inputs: ["the task description that failed to route, or the mismatch evidence", "the installed skills and the model's own judgment of what the task needs"]
+outputs: ["an assessment of need and outcome, and — when a playbook is warranted — a derived workflow proposed for save at a decision gate", "the routing gap recorded with evidence"]
+capabilities: ["playbook authoring", "workflow design"]
 ---
 
 # Author the missing playbook
 
-Routing matched on a generic keyword, or matched nothing. Improvising
-inside the wrong playbook hides the gap and repeats it on every future
-task with the same shape. This skill drafts the playbook the registry
-is missing, proves the routing gap, and proposes the save. It never
-writes into `playbooks/` on its own authority: saving is a human
-decision at a gate.
+Routing missed, or matched on a generic keyword. The gap is
+coordination state, not intelligence: the model already knows how to
+do the work. Skills are a fallback for behavior worth pinning; a
+playbook exists for what neither the model nor a skill can carry —
+phases, gates, evidence, handoffs, and resumability across sessions.
+This skill assesses whether that structure is genuinely needed and,
+when it is, derives the best workflow rather than copying a template.
+DIRF's part is logging and state so the work performs better. A
+playbook that constrains the method is a defect: degrading
+intelligence or performance is never an acceptable trade.
 
-1. Record the failing route before drafting: the task text, the
-   playbook the router chose, its score, and the keyword that produced
-   the match — or that the router matched nothing. This is the failing
-   test. Drafting without it repeats blind.
-2. Check coverage first. Rephrase the task two or three ways and route
-   again; if any phrasing lands on a playbook that genuinely fits,
-   fix the keywords of that playbook instead of drafting a new one.
-   Generate only when the task is genuinely uncovered — an overlapping
-   playbook steals routes from the one that should win.
-3. Draft from the observed failure, not a brainstorm: phases, agent
-   contracts, gates, and completion criteria for the task shape at
-   hand, following `docs/writing-great-playbooks.md` — leading-word
-   description under 1024 chars, checkable completion criteria, and
-   the verification command named before work begins.
-4. Write the keyword list as the contract it is. Derive keywords from
-   the actual failing task text, one keyword per concept, no generic
-   words — feature, build, task, fix. Generic keywords are how the
-   wrong match happened.
-5. Validate: run `dirf validate` and iterate until clean. Validation
-   is the admission gate — a playbook that does not validate is never
+1. Assess need and outcome before anything else. What outcome does
+   this task shape produce? Will it recur? What goes wrong without a
+   playbook — lost state across sessions, an ungated irreversible
+   step, a handoff that forgets, evidence that never gets captured?
+   If the model's own capabilities plus installed skills already
+   cover the outcome, improvise and let DIRF log the run; do not
+   draft. Recording a derived run as an attempt — phases, evidence,
+   handoff — is often the whole fix. The playbook comes later only
+   if the shape recurs.
+2. Record the routing gap: the task text and what the router chose,
+   with its score and matched keyword — or that it matched nothing.
+   This is the evidence a reviewer needs; drafting without it
+   repeats blind.
+3. Derive the workflow from the work, not from an existing playbook.
+   Phases are outcome checkpoints the model would want anyway;
+   contracts name who owns each outcome; gates sit only where a
+   person must actually decide. If the derived shape would rule out
+   a better method next time, it is too specific — describe
+   outcomes, never steps. The authoring guide's mechanical rules
+   (leading-word description, checkable completion criteria, the
+   verify command named first) still apply.
+4. Validate: run `dirf validate` and iterate until clean. It is the
+   admission gate — a playbook that does not validate is never
    proposed.
-6. Probe the routing: run the router over should-trigger descriptions
-   (the failed task, near-misses, its rephrasings) and
-   should-not-trigger descriptions (tasks that must keep routing to
-   existing playbooks, especially near-misses of the old wrong match).
-   The new playbook must take the first set and leave the second set
-   alone. A stolen route is a defect: narrow the keywords and re-probe.
-7. Review zero-context: hand the drafted playbook and the live
-   registry to a fresh reviewer — an agent or a person working only
-   from the authoring guide's checklist — never the drafting thread.
-8. Propose the save: stage the draft in the attempt store, show the
-   diff and the probe results, and stop at a decision gate. On accept,
-   commit into `playbooks/<name>/` and re-run validate. On deny,
-   record the draft as a logged failed attempt with its evidence; do
+5. Probe the routing: the failed task and its rephrasings route to
+   the new playbook; near-miss tasks keep their existing routes. A
+   stolen route is a defect — fix the keywords. Never widen keywords
+   to win probes; the keywords exist so coordination can find the
+   workflow, not to define it.
+6. Propose the save: stage the draft in the attempt store, show the
+   diff, the need assessment, and the probe results, and stop at a
+   decision gate. On accept, commit into `playbooks/<name>/` and
+   re-run validate. On deny, log the draft with its evidence and do
    not retry the same gap blind.
 
 Guardrails:
 
+- Never trade capability for structure. A playbook carries state,
+  evidence, and decision points; the method stays the model's. Any
+  step that tells a smarter model how to think is removed on sight.
+- Improvisation with logging is a valid outcome, not a failure of
+  this skill. The failure mode is either kind of silence: work with
+  no recorded state, or a template imposed where judgment belonged.
 - Nothing durable before the gate: unapproved drafts live in the
   attempt store only, never in `playbooks/`.
-- Never widen keywords to win probes. The fix for a collision is
-  narrowing or deletion; a broader net is the disease, not the cure.
-- A skill is not a playbook. Skills route on descriptions and govern
-  behavior; playbooks route on keywords and carry workflow phases,
-  contracts, and gates. Do not draft a playbook whose content is one
-  checklist — that is a skill.
-- Failure is an outcome: a draft that cannot pass validation or probes
-  is recorded with its evidence, not discarded quietly.
+- A skill is not a playbook. Skills route on descriptions and pin
+  behavior; playbooks route on keywords and carry workflow state.
+  A playbook whose content is one checklist is a skill.
+- Failure is an outcome: a draft that cannot pass validation or
+  probes is logged with its evidence, not discarded quietly.
 
-Completion means the failing route is recorded with before/after router
-evidence, validate is clean, probes pass, and the save sits at a
-human-accepted decision gate — or the failure is logged with evidence.
+Completion means the need assessment and routing gap are recorded
+with evidence and, when a playbook was warranted, validate is clean,
+probes pass, and the save sits at a human-accepted decision gate —
+with the derived approach logged in the store in every case, never
+degraded to fit the scaffold.
