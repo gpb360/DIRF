@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import {
   registerProject, createAttemptInStore, updateAttemptLifecycle, claimAttemptCheckout,
-  getAttempt, storeProjectDir,
+  attemptIdleDays, checkoutSummary, getAttempt, storeProjectDir,
 } from "../src/state.js";
+import { boardSnapshot } from "../src/board.js";
 
 const CLI = resolve("src/cli.js");
 const scratch = resolve(".scratch/ne007-startup");
@@ -88,6 +89,109 @@ test("idle startup pages blocked references without choosing or changing an owne
   assert.deepEqual([...first.unresolved_work.items, ...second.unresolved_work.items].map(row => row.attempt_id), blocked.map(a => a.id));
   assert.match(f.hook(), /Unresolved work:.*7/);
   assert.match(f.run().stdout, /--unresolved-work-cursor/);
+  assert.deepEqual(snapshot(f.home), before);
+});
+
+test("unresolved work lines carry the attempt's idle days", t => {
+  const f = fixture(t);
+  const blocked = f.add("blocked-aged", { state: "blocked" });
+  const before = snapshot(f.home);
+  const output = f.json();
+  const item = output.unresolved_work.items.find(row => row.attempt_id === blocked.id);
+  assert.equal(item.idle_days, 0);
+  // The printed line names the age next to the pointer, so a session can
+  // triage stale blockers without opening attempt.json.
+  assert.match(f.run().stdout, new RegExp(`${blocked.id} · idle 0d \\(see attempt\\.json\\)`));
+  assert.deepEqual(snapshot(f.home), before);
+});
+
+const DAY_MS = 86_400_000;
+
+// Age an attempt the way real work does: metadata written days ago, then a
+// handoff write newer than it (a same-phase record-progress does exactly this).
+function age(attempt, { days, handoffDays = days }) {
+  const at = count => new Date(Date.now() - count * DAY_MS).toISOString();
+  const path = join(attempt.folder, "attempt.json");
+  const metadata = JSON.parse(readFileSync(path, "utf8"));
+  metadata.created_at = at(days);
+  metadata.updated_at = at(days);
+  writeFileSync(path, JSON.stringify(metadata));
+  const when = new Date(Date.now() - handoffDays * DAY_MS);
+  utimesSync(join(attempt.folder, "HANDOFF.md"), when, when);
+}
+
+test("startup idle days match the board's idle days for the same attempt", t => {
+  const f = fixture(t);
+  // A handoff written after the metadata is the input a raw startup record
+  // hides from a board-shaped reader, so both kinds of item carry one.
+  const blocked = f.add("blocked-parity", { state: "blocked" });
+  age(blocked, { days: 10, handoffDays: 3 });
+  // An owned in-progress attempt with a pending decision gate also lands in
+  // the unresolved list, so both item kinds get checked against the board.
+  const started = f.add("started-parity", { state: "in_progress", owner: f.root, gates: { verify: { kind: "decision" } } });
+  age(started, { days: 10, handoffDays: 4 });
+  const startup = f.json();
+  const board = boardSnapshot(f.slug, { checkout: f.root, gh: () => "[]", requireOrigin: false });
+  for (const [attempt, idleDays] of [[blocked, 3], [started, 4]]) {
+    const item = startup.unresolved_work.items.find(row => row.attempt_id === attempt.id);
+    assert.ok(item, "both attempts must appear in unresolved work");
+    // Nonzero, so equal values cannot come from two fresh zeros.
+    assert.equal(item.idle_days, idleDays);
+    const boardAttempt = board.attempts.find(row => row.id === attempt.id);
+    assert.equal(boardAttempt.idle_days, idleDays);
+  }
+});
+
+test("the idle clock reads the stored observation of a raw attempt", () => {
+  const daysAgo = count => new Date(Date.now() - count * DAY_MS).toISOString();
+  // Startup summaries pass raw attempts: the observation lives under
+  // current_execution and there is no handoff_path, only folder. The empty
+  // folder keeps the handoff term out of the comparison.
+  const folder = mkdtempSync(join(scratch, "no-handoff-"));
+  const raw = { id: "raw", created_at: daysAgo(10), updated_at: daysAgo(10), folder,
+    current_execution: { observed_at: daysAgo(5) } };
+  assert.equal(attemptIdleDays(raw), 5);
+});
+
+test("an unresolved-work cursor survives the clock passing an idle-day boundary", t => {
+  const f = fixture(t);
+  // Fresh blockers are 0d old today and 1d old a day later. Seven of them put
+  // a page boundary in the list, so the second page needs the first page's cursor.
+  Array.from({ length: 7 }, (_, i) => f.add(`blocked-cursor-${i}`, { state: "blocked" }));
+  const before = snapshot(f.home);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const first = checkoutSummary(f.slug, f.root);
+  assert.equal(first.unresolved_work.items.length, 5);
+  assert.ok(first.unresolved_work.next_cursor);
+  assert.ok(first.unresolved_work.items.every(row => row.idle_days === 0));
+  // A day passes and every blocker's age rolls over. No stored byte changed,
+  // so the cursor must still open the second page.
+  t.mock.timers.tick(DAY_MS + 1);
+  const second = checkoutSummary(f.slug, f.root, { unresolvedWorkCursor: first.unresolved_work.next_cursor });
+  assert.equal(second.unresolved_work.items.length, 2);
+  // The age is read when the page is returned, so it has moved with the clock.
+  assert.ok(second.unresolved_work.items.every(row => row.idle_days === 1));
+  assert.deepEqual(snapshot(f.home), before);
+});
+
+test("unresolved work items without readable timestamps render without an age", t => {
+  const f = fixture(t);
+  const blocked = f.add("blocked-timeless", { state: "blocked" });
+  const path = join(blocked.folder, "attempt.json");
+  const metadata = JSON.parse(readFileSync(path, "utf8"));
+  delete metadata.created_at;
+  delete metadata.updated_at;
+  writeFileSync(path, JSON.stringify(metadata));
+  // The handoff's mtime is a readable timestamp too, so it has to go as well.
+  rmSync(join(blocked.folder, "HANDOFF.md"));
+  const before = snapshot(f.home);
+  const output = f.json();
+  const item = output.unresolved_work.items.find(row => row.attempt_id === blocked.id);
+  assert.equal(item.idle_days, null);
+  const text = f.run().stdout;
+  const line = text.split(/\r?\n/).find(line => line.includes(blocked.id));
+  assert.match(line, /blocker: .* \(see attempt\.json\)/);
+  assert.doesNotMatch(line, /idle/);
   assert.deepEqual(snapshot(f.home), before);
 });
 
