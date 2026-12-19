@@ -133,9 +133,9 @@ test("dirf state active names GitHub drift in one line, and DIRF_SYNC_CHECK=0 tu
   f.setPrs([merged(21, "builder/wine-filters")]);
   const active = f.run(["state", "active"]);
   assert.equal(active.status, 0, active.stderr);
-  assert.match(active.stdout, /Sync: 1 attempt\(s\) shipped on GitHub but still open\. Run dirf sync/);
+  assert.match(active.stdout, /Sync: at least 1 attempt\(s\) shipped on GitHub but still open\. Run dirf sync/);
   const hook = JSON.parse(f.run(["state", "active", "--hook"]).stdout);
-  assert.match(hook.hookSpecificOutput.additionalContext, /Sync: 1 attempt\(s\) shipped/);
+  assert.match(hook.hookSpecificOutput.additionalContext, /Sync: at least 1 attempt\(s\) shipped/);
   assert.doesNotMatch(f.run(["state", "active"], { DIRF_SYNC_CHECK: "0" }).stdout, /Sync:/);
 });
 
