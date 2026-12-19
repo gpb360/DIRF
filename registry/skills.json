@@ -679,6 +679,18 @@
       ]
     },
     {
+      "name": "playbook-authoring",
+      "category": "planning",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Assess whether an unmatched task genuinely needs a new playbook, derive the best workflow for it, and propose saving it through a decision gate",
+      "capabilities": [
+        "playbook authoring",
+        "workflow design"
+      ]
+    },
+    {
       "name": "product-quality",
       "category": "quality",
       "applies_to": [
