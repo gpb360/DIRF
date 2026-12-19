@@ -32,6 +32,14 @@ introduced in this branch. Focus on:
 4. Deeply nested code that an early return would flatten.
 5. Other patterns inconsistent with the file and the surrounding
    codebase.
+6. Duplication the branch introduced where existing code in this
+   repository already provides the behavior and reuse would make sense
+   to be shared.
+7. Shortcuts the branch took against this repository's standards (for
+   example a bypass of a boundary a check enforces). Report these even
+   where removing them is out of the diff's scope.
+8. Leftovers from previous attempts on the same task: scaffolding,
+   flags, comments, or files an earlier approach left behind.
 
 Guardrails:
 
