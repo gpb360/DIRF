@@ -23,6 +23,22 @@ function hasType(value, type) {
   return typeof value === type;
 }
 
+// Duplicate registry entries silently shadow each other (loaders map by
+// name, last write wins) and print twice in `skills scan` — corruption,
+// not style, so this is an error.
+export function duplicateRegistrySkillErrors(skills = []) {
+  const counts = new Map();
+  for (const s of skills || []) {
+    if (!s.name) continue;
+    counts.set(s.name, (counts.get(s.name) || 0) + 1);
+  }
+  const errors = [];
+  for (const [name, count] of counts) {
+    if (count > 1) errors.push(`registry skill ${name}: ${count} duplicate entries`);
+  }
+  return errors;
+}
+
 export function validatePlaybookAgentReferences(playbooks = {}, registryNames = new Set()) {
   const known = registryNames instanceof Set ? registryNames : new Set(registryNames || []);
   const errors = [];
@@ -357,6 +373,7 @@ export function main() {
       if (!(key in s)) warnings.push(`skill ${s.name || "?"}: missing ${key}`);
     }
   }
+  errors.push(...duplicateRegistrySkillErrors(skillsReg.skills || []));
 
   // --- playbooks ---
   let playbooks;
