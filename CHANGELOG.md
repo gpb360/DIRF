@@ -8,6 +8,19 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
 ## Unreleased
 
 ### Added
+- **Attempt edit scope** — `dirf attempt scope <id> --paths "PATTERN,..."`
+  declares an optional edit boundary for one attempt; `--clear` removes it.
+  The opt-in edit guard (`dirf host setup --guard`) then also denies Edit/Write
+  outside those paths while the attempt owns the checkout. The guard judges the
+  edit target by its real path. A symlink or junction to the checkout is the
+  checkout. The guard judges a link to nowhere by where it points. It folds
+  letter case only where the file system ignores it. The command normalizes
+  each pattern. It refuses a pattern that can never match: an absolute path, a
+  drive-relative one, or `..`. The guard applies the same rule when it reads
+  the scope, so a scope written into the store by hand enforces the boundary
+  it names or nothing. Declaring or clearing a scope does not count as work.
+  A comma separates patterns. Write `?` for a comma inside a name. Write `./`
+  before a name that starts with `--`.
 - **GitHub sync** — `dirf sync [--path DIR] [--apply] [--since-days N] [--json]`
   compares the store with GitHub. It lists open attempts whose own PRs merged,
   merged PRs that no attempt or handoff records, open PRs that no attempt owns,

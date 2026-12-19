@@ -36,7 +36,7 @@ import { installationDiagnostics } from "./doctor.js";
 import { buildFlow, findCapabilityGaps, reconcile } from "./flow.js";
 import { graphLines, renderFolderHtml, resolveGraph } from "./folders.js";
 import { createAttempt, findAttempt, listAttempts, loadProjectConfig, projectRoot, repositoryIdentity, setupProject } from "./project.js";
-import { resolveReviewProject, recordReviewRound, recordedReviewEntries, resetReviewRounds, assertReviewRoundRecorded, resolveProject, resolveProjectReference, listProjects, registerProject, linkCheckout, readHandoff, writeHandoff, listAttempts as listAttemptsState, getAttempt as getAttemptState, storeHome, storeProjectDir, importHandoff, migrateCleanup, appendObservation, listObservations, promoteObservation, startTrackingAttempt, updateAttemptLifecycle, attemptPhases, attemptContextState, attemptContextStates, projectHandoffContextState, attemptGateState, checkoutOwners, pendingGates, gateIsPending, recordedEvidence, autoAdvance, readSettings, writeSettings, linkAttemptWorktree, claimAttemptCheckout, inspectProjectWorktrees, archiveWorktree, remindArchivedWorktree, removeArchivedWorktree, portfolioSnapshot, setProjectStatus, attemptNextAction, projectWorkSnapshot, observeAttempt, bindExecutionAuthority, syncAttemptFromHandoff, recordProgress, listAttemptArtifacts, recordAttemptArtifact, acceptAttemptArtifact, governingAttemptArtifact, readAttemptSkillBindings, writeAttemptSkillBindings, workflowGates, attemptAudit, runBuiltinCheck, attemptSummary, deriveSlug, checkoutSummary, gitLocation } from "./state.js";
+import { resolveReviewProject, recordReviewRound, recordedReviewEntries, resetReviewRounds, assertReviewRoundRecorded, resolveProject, resolveProjectReference, listProjects, registerProject, linkCheckout, readHandoff, writeHandoff, listAttempts as listAttemptsState, getAttempt as getAttemptState, storeHome, storeProjectDir, importHandoff, migrateCleanup, appendObservation, listObservations, promoteObservation, startTrackingAttempt, updateAttemptLifecycle, attemptPhases, attemptContextState, attemptContextStates, projectHandoffContextState, attemptGateState, checkoutOwners, pendingGates, gateIsPending, recordedEvidence, autoAdvance, readSettings, writeSettings, linkAttemptWorktree, claimAttemptCheckout, inspectProjectWorktrees, archiveWorktree, remindArchivedWorktree, removeArchivedWorktree, portfolioSnapshot, setProjectStatus, attemptNextAction, projectWorkSnapshot, observeAttempt, bindExecutionAuthority, syncAttemptFromHandoff, recordProgress, listAttemptArtifacts, recordAttemptArtifact, acceptAttemptArtifact, governingAttemptArtifact, readAttemptSkillBindings, writeAttemptSkillBindings, workflowGates, attemptAudit, runBuiltinCheck, attemptSummary, deriveSlug, checkoutSummary, gitLocation, setAttemptScope } from "./state.js";
 import { ARTIFACT_TYPES, explainGoverningArtifact } from "./artifacts.js";
 import { exportGraphify, exportObsidian } from "./exports.js";
 import {
@@ -58,6 +58,7 @@ import { bindingsFromPlan, refreshSkillBindings } from "./skill-bindings.js";
 import { runSteCheck } from "./ste.js";
 import { applyCleanup, boardSnapshot, cleanupPlan, formatBoard, formatCleanupPlan, unfinishedWorkNotice } from "./board.js";
 import { applySync, formatSync, syncHint, syncSnapshot } from "./sync.js";
+import { declaredScopePaths, scopeDecision } from "./scope.js";
 
 const MERGED_REVIEW_NEXT = "Confirm the merged work is complete, then record completion or a new next step.";
 
@@ -647,6 +648,9 @@ function publicAttemptForSlug(slug, attempt, context = null) {
   } catch (error) {
     gateError = error.message;
   }
+  // The boundary in force, not the stored text: a stored pattern that cannot
+  // match voids the scope (src/scope.js), so the guard would ignore it.
+  const scope = declaredScopePaths(attempt);
   return {
     id: attempt.id,
     name: attempt.name,
@@ -665,6 +669,7 @@ function publicAttemptForSlug(slug, attempt, context = null) {
     closure: attempt.closure || null,
     wait: attempt.wait || null,
     worktree_path: attempt.worktree_path || null,
+    scope: scope ? { paths: scope } : null,
     gates,
     ...(gateError ? { gate_error: gateError } : {}),
     pending_gates: gates.filter(gateIsPending).map((gate) => gate.phase),
@@ -1451,12 +1456,25 @@ function cmdStateGuard(args) {
     while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
     const located = guardProject(dir);
     if (!located) return;
-    const state = checkoutSummary(located.project.slug, located.checkout).responsibility.state;
-    if (state === "active") return;
-    const reason = state === "conflict"
-      ? "DIRF: more than one attempt claims this checkout. Ask the user which attempt owns it, then run `dirf resume <id>`."
-      : "DIRF: no attempt owns this checkout. Run `dirf state active`, then `dirf build <name> \"<task>\"` for new work or `dirf resume <id>` for planned work, before you edit.";
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }));
+    const responsibility = checkoutSummary(located.project.slug, located.checkout).responsibility;
+    if (responsibility.state !== "active") {
+      const reason = responsibility.state === "conflict"
+        ? "DIRF: more than one attempt claims this checkout. Ask the user which attempt owns it, then run `dirf resume <id>`."
+        : "DIRF: no attempt owns this checkout. Run `dirf state active`, then `dirf build <name> \"<task>\"` for new work or `dirf resume <id>` for planned work, before you edit.";
+      console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }));
+      return;
+    }
+    // Ownership first, then the declared scope. An attempt may declare a
+    // narrower boundary than its checkout (scope.paths); the guard enforces
+    // it on top of ownership. Scope judgment fails open on malformed data.
+    // The same resolve(base, file) as above: a relative path is relative to
+    // the hook's cwd, not to the checkout.
+    const target = typeof file === "string" && file ? resolve(base, file) : null;
+    const scope = target ? scopeDecision(responsibility.attempt, target, located.checkout) : { allowed: true, reason: null };
+    if (!scope.allowed) {
+      const reason = `DIRF: ${scope.reason}. Declare the boundary again with \`dirf attempt scope ${responsibility.attempt.id} --paths "..."\` or clear it with \`--clear\`, or edit inside the declared paths.`;
+      console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }));
+    }
   } catch {
     // Fail open: a guard bug must not stop the host.
   }
@@ -1803,7 +1821,7 @@ function cmdAttempt(args) {
   const slug = resolveStateSlug(args, { touch: false });
   const action = args._[0];
   const id = args._[1];
-  if (!action) throw new Error("usage: dirf attempt <start-tracking|start|assign|advance|block|abandon|close|reopen|complete|link|observe|gate|sync-from-handoff> <id> [options]");
+  if (!action) throw new Error("usage: dirf attempt <start-tracking|start|assign|advance|block|abandon|close|reopen|complete|link|scope|observe|gate|sync-from-handoff> <id> [options]");
   if (action === "sync-from-handoff") {
     // One attempt, or the whole project when no id is given. Backfills
     // attempt.json status from completion evidence in HANDOFF.md.
@@ -1819,11 +1837,31 @@ function cmdAttempt(args) {
     console.log(`Backfilled ${outcomes.filter((o) => o.changed).length} of ${outcomes.length} attempt(s) from handoff evidence.`);
     return;
   }
-  if (!id) throw new Error("usage: dirf attempt <start-tracking|start|assign|advance|block|abandon|close|reopen|complete|link|observe|gate|sync-from-handoff> <id> [options]");
+  if (!id) throw new Error("usage: dirf attempt <start-tracking|start|assign|advance|block|abandon|close|reopen|complete|link|scope|observe|gate|sync-from-handoff> <id> [options]");
   let result;
   let extra = null;
   if (action === "start-tracking") result = startTrackingAttempt(slug, id);
   else if (action === "link") result = linkAttemptWorktree(slug, id, args.worktree);
+  else if (action === "scope") {
+    // Declare (or clear) the attempt's edit boundary before work starts.
+    // Comma-separated globs, judged by the opt-in edit guard relative to the
+    // owned checkout. See src/scope.js for the matching grammar.
+    if (!args.clear && args.paths === undefined) {
+      throw new Error([
+        'usage: dirf attempt scope <id> --paths "PATTERN,..." | --clear',
+        "Patterns are relative to the checkout. A comma separates patterns: write ? for a comma inside a name (a?b.js), and ./ before a name that starts with -- (./--name).",
+      ].join("\n"));
+    }
+    if (args.clear && args.paths !== undefined) {
+      throw new Error("dirf attempt scope takes either --paths or --clear, not both");
+    }
+    // An empty entry (a trailing comma) names nothing and is dropped.
+    const paths = args.clear ? [] : String(args.paths).split(",").map((item) => item.trim()).filter(Boolean);
+    if (!args.clear && !paths.length) {
+      throw new Error("--paths requires at least one non-empty path pattern");
+    }
+    result = setAttemptScope(slug, id, paths);
+  }
   else if (action === "close") {
     const list = (value) => String(value || "").split(",").map((item) => item.trim()).filter(Boolean);
     result = updateAttemptLifecycle(slug, id, "close", {
@@ -2328,6 +2366,13 @@ function parse(argv) {
     if (a === "--skill-dir") { out.skillDir = rest[++i]; continue; }
     if (a === "--skip-hook") { out.skipHook = true; continue; }
     if (a === "--guard") { out.guard = true; continue; }
+    if (a === "--paths") {
+      const value = rest[++i];
+      if (!value || value.startsWith("--")) throw new Error("--paths requires a value");
+      out.paths = value;
+      continue;
+    }
+    if (a === "--clear") { out.clear = true; continue; }
     if (a === "--allow-advisory") { out.allowAdvisory = true; continue; }
     if (a === "--event") {
       const value = rest[++i];
@@ -2473,6 +2518,7 @@ Usage:
                                                       (advance: [--run "CMD" | --evidence "TEXT"] [--strict] [--auto] — gated attempts complete only with captured --run/built-in evidence and a synced handoff)
                                                       (complete: --confirm [--evidence "CMD" [--output F]] [--strict])
                                                       (gate <phase> accept|deny [--comment "..."]; block [--wait input|blocker])
+                                                      (scope: [--paths "PATTERN,..." | --clear] — declare or clear the attempt's edit boundary; enforced by the opt-in edit guard. A comma separates patterns: write ? for a comma inside a name, and ./ before a name that starts with --)
                                                       (close: --outcome shipped [--prs 12,13] [--commits SHA,...] [--evidence "note"] — shipped work without faked phase evidence)
                                                       (abandon: --reason "..." + DIRF_ORCHESTRATOR_TOKEN; observe: trusted harness env + DIRF_ORCHESTRATOR_TOKEN + active|idle|unknown [--file SNAPSHOT] [--transfer-reason "..."])
                                                       (sync-from-handoff: backfill done from handoff evidence; no id = all)
@@ -2526,7 +2572,7 @@ Usage:
   dirf state list-attempts [--path DIR|--slug S]      list attempts for a project
   dirf state get-attempt <id> [...]                   show one attempt
   dirf state active [--path DIR] [--json|--hook [--event SessionStart|SubagentStart]] [--unresolved-work-cursor TOKEN]  report ownership and bounded unresolved work without claiming it
-  dirf state guard --hook                             PreToolUse edit guard: deny edits in a configured checkout no attempt owns (opt-in via host setup --guard)
+  dirf state guard --hook                             PreToolUse edit guard: deny edits in a configured checkout no attempt owns, and edits outside an owning attempt's declared scope (opt-in via host setup --guard)
   dirf state summary --attempt ID|UNIQUE_NAME [--path DIR|--slug SLUG] [--json]  read compact current state without claiming or changing files
     summary pages use --requirements-cursor TOKEN and --unresolved-work-cursor TOKEN (also available with resume --summary)
     page planned attempts with state summary; start them before using resume --summary continuation cursors
