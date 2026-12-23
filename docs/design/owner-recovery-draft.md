@@ -20,7 +20,7 @@ evidence, and exact next action. Existing authority checks stay intact. A
   (`tests/skill-bindings.test.js`).
 - Stale writes rejected and never reported as saved: `ee1dc01` (#67,
   `tests/mcp.test.js` "dirf_record_progress distinguishes scoped recording
-  from canonical acceptance…", `tests/cli-state.test.js` "record-progress
+  from canonical acceptance…", `tests/cli-state-part5.test.js` "record-progress
   rejects an explicit empty CLI work item without mutation").
 - Merged-PR guidance replaces pre-merge next steps: `59ca393` (#83,
   `tests/merged-review-guidance.test.js`).
