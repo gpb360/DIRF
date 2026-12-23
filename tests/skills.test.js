@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ROOT } from "../src/paths.js";
+import { ROOT, loadJson, SKILLS } from "../src/paths.js";
 import * as skills from "../src/skills.js";
 import { buildFlow } from "../src/flow.js";
 
@@ -125,6 +125,25 @@ test("resolve marks installed vs recommended without persisting runtime paths", 
   assert.equal(byName.ponytail.provider, "agents");
   assert.equal(byName.impeccable.status, "recommended");
   assert.equal(byName.impeccable.path, undefined);
+});
+
+test("resolve prefers an installed skill's own description over the registry summary", () => {
+  const discovered = {
+    "code-review": { name: "code-review", path: "/x", file: "SKILL.md", description: "HOST DESC for code-review", provider: "agents" },
+  };
+  const [resolved] = skills.resolveAgentSkills("reviewer", ["code-review"], [], discovered);
+  assert.equal(resolved.status, "installed");
+  assert.equal(resolved.summary, "HOST DESC for code-review");
+});
+
+test("resolve falls back to the registry summary when the installed description is empty", () => {
+  const discovered = {
+    "code-review": { name: "code-review", path: "/x", file: "SKILL.md", description: "", provider: "agents" },
+  };
+  const [resolved] = skills.resolveAgentSkills("reviewer", ["code-review"], [], discovered);
+  const registryEntry = (loadJson(SKILLS).skills || []).find((s) => s.name === "code-review");
+  assert.equal(resolved.status, "installed");
+  assert.equal(resolved.summary, registryEntry.summary);
 });
 
 test("resolve reports an incomplete installed package without hiding its missing resources", () => {
