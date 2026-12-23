@@ -190,6 +190,46 @@ test("trusted sources come from host configuration", () => {
   assert.equal(source.configured_in, undefined);
 });
 
+test("host trusted sources fall back to the legacy home location under DIRF_HOME", () => {
+  const store = mkdtempSync(join(tmpdir(), "dirf-store-"));
+  const legacy = mkdtempSync(join(tmpdir(), "dirf-legacy-"));
+  write(join(legacy), "trusted-sources.json", JSON.stringify({
+    sources: [{ name: "legacy-approved", url: "https://example.test/legacy" }],
+  }));
+  process.env.DIRF_HOME = store;
+  process.env.DIRF_LEGACY_HOME = legacy;
+  try {
+    const sources = skills.loadTrustedSources(undefined);
+    const source = sources.find(({ name }) => name === "legacy-approved");
+    assert.equal(source.url, "https://example.test/legacy");
+    assert.equal(source.provider, "host");
+  } finally {
+    delete process.env.DIRF_HOME;
+    delete process.env.DIRF_LEGACY_HOME;
+  }
+});
+
+test("a store trusted-sources file wins over the legacy fallback", () => {
+  const store = mkdtempSync(join(tmpdir(), "dirf-store-"));
+  const legacy = mkdtempSync(join(tmpdir(), "dirf-legacy-"));
+  write(join(store), "trusted-sources.json", JSON.stringify({
+    sources: [{ name: "store-approved", url: "https://example.test/store" }],
+  }));
+  write(join(legacy), "trusted-sources.json", JSON.stringify({
+    sources: [{ name: "legacy-approved", url: "https://example.test/legacy" }],
+  }));
+  process.env.DIRF_HOME = store;
+  process.env.DIRF_LEGACY_HOME = legacy;
+  try {
+    const sources = skills.loadTrustedSources(undefined);
+    assert.ok(sources.some(({ name }) => name === "store-approved"));
+    assert.ok(!sources.some(({ name }) => name === "legacy-approved"));
+  } finally {
+    delete process.env.DIRF_HOME;
+    delete process.env.DIRF_LEGACY_HOME;
+  }
+});
+
 test("provider hint follows the nearest skill namespace, not an enclosing worktree", () => {
   assert.equal(skills.providerForPath("X:/fixtures/.codex/worktrees/123/repo/.agents/skills/review"), "agents");
 });
