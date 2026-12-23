@@ -97,79 +97,6 @@
       ]
     },
     {
-      "name": "grill-with-docs",
-      "category": "planning",
-      "applies_to": [
-        "workflow-orchestrator",
-        "knowledge-synthesizer"
-      ],
-      "summary": "Stateful discovery that resolves decisions while maintaining the project glossary and justified ADRs",
-      "capabilities": [
-        "stateful discovery",
-        "plan interview"
-      ]
-    },
-    {
-      "name": "domain-modeling",
-      "category": "planning",
-      "applies_to": [
-        "workflow-orchestrator",
-        "knowledge-synthesizer"
-      ],
-      "summary": "Sharpen domain terminology and record only durable, hard-to-reverse decisions",
-      "capabilities": [
-        "domain modeling"
-      ]
-    },
-    {
-      "name": "research",
-      "category": "research",
-      "applies_to": [
-        "research-analyst",
-        "knowledge-synthesizer"
-      ],
-      "summary": "Primary-source investigation captured as a cited repository artifact",
-      "capabilities": [
-        "primary source research"
-      ]
-    },
-    {
-      "name": "to-spec",
-      "category": "planning",
-      "applies_to": [
-        "workflow-orchestrator",
-        "documentation-engineer"
-      ],
-      "summary": "Synthesize approved decisions into a build-ready specification",
-      "capabilities": [
-        "specification synthesis"
-      ]
-    },
-    {
-      "name": "to-tickets",
-      "category": "planning",
-      "applies_to": [
-        "workflow-orchestrator",
-        "agent-organizer"
-      ],
-      "summary": "Split an approved specification into tracer-bullet tickets with blocking edges",
-      "capabilities": [
-        "dependency ticketing"
-      ]
-    },
-    {
-      "name": "handoff",
-      "category": "orchestration",
-      "applies_to": [
-        "workflow-orchestrator",
-        "knowledge-synthesizer"
-      ],
-      "summary": "Compact active work into a redacted continuation document for a fresh session",
-      "capabilities": [
-        "session handoff"
-      ]
-    },
-    {
       "name": "code-review",
       "category": "quality",
       "applies_to": [
@@ -672,6 +599,206 @@
         "binary analysis",
         "evidence-led investigation",
         "runtime observation"
+      ]
+    },
+    {
+      "name": "accessibility-check",
+      "category": "quality",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Verify keyboard, contrast, semantics, and assistive-tech support",
+      "capabilities": [
+        "accessibility"
+      ]
+    },
+    {
+      "name": "agent-orchestration",
+      "category": "orchestration",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Keep multi-agent work bounded: clear roles, scoped handoffs, verified results",
+      "capabilities": [
+        "agent orchestration"
+      ]
+    },
+    {
+      "name": "api-contract-testing",
+      "category": "testing",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Validate API contracts, error paths, and failure handling against their spec",
+      "capabilities": [
+        "api testing"
+      ]
+    },
+    {
+      "name": "deslop",
+      "category": "quality",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Remove AI-generated code slop from the branch diff before review while keeping behavior unchanged",
+      "capabilities": [
+        "code editing"
+      ]
+    },
+    {
+      "name": "gaslight",
+      "category": "quality",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Audit the session's own status reporting for unevidenced done claims, fabricated verification, and softened failures",
+      "capabilities": [
+        "status integrity"
+      ]
+    },
+    {
+      "name": "minimal-implementation",
+      "category": "minimalism",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Choose the smallest correct implementation after understanding the task",
+      "capabilities": [
+        "minimalism"
+      ]
+    },
+    {
+      "name": "plan-interview",
+      "category": "planning",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Ask the smallest set of questions that de-risks the plan before work starts",
+      "capabilities": [
+        "plan interview"
+      ]
+    },
+    {
+      "name": "playbook-authoring",
+      "category": "planning",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Assess whether an unmatched task genuinely needs a new playbook, derive the best workflow for it, and propose saving it through a decision gate",
+      "capabilities": [
+        "playbook authoring",
+        "workflow design"
+      ]
+    },
+    {
+      "name": "product-quality",
+      "category": "quality",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Final fit-and-finish pass for obvious rough edges before shipping",
+      "capabilities": [
+        "product quality"
+      ]
+    },
+    {
+      "name": "record-progress",
+      "category": "orchestration",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Record workflow progress after each step and keep HANDOFF.md current for session recovery",
+      "capabilities": [
+        "session recovery",
+        "progress tracking"
+      ]
+    },
+    {
+      "name": "root-cause-debugging",
+      "category": "process",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Reproduce, isolate, and fix the source of a defect rather than its symptom",
+      "capabilities": [
+        "root cause debugging"
+      ]
+    },
+    {
+      "name": "ste100",
+      "category": "quality",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Edit human-facing prose mostly in ASD-STE100 style and check it with dirf ste check as advisory",
+      "capabilities": [
+        "controlled language"
+      ]
+    },
+    {
+      "name": "test-first",
+      "category": "testing",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Lock behavior with a failing test before and a passing test after every change",
+      "capabilities": [
+        "testing"
+      ]
+    },
+    {
+      "name": "thermonuclear-review",
+      "category": "quality",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Harsh maintainability review for abstraction quality, file-size growth, and spaghetti-branch spread",
+      "capabilities": [
+        "code review"
+      ]
+    },
+    {
+      "name": "unslop",
+      "category": "quality",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Review prose for filler, vague claims, and formulaic language while preserving meaning and tone",
+      "capabilities": [
+        "prose editing"
+      ]
+    },
+    {
+      "name": "ux-heuristics",
+      "category": "design",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Evaluate an interface against core usability heuristics",
+      "capabilities": [
+        "user experience design"
+      ]
+    },
+    {
+      "name": "wait-what",
+      "category": "orchestration",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Explain the current point again in plain English, restoring the context the user needs",
+      "capabilities": [
+        "plain-language repair"
+      ]
+    },
+    {
+      "name": "web-quality",
+      "category": "quality",
+      "applies_to": [
+        "*"
+      ],
+      "summary": "Verify runtime web quality: performance, stability, and loading behavior",
+      "capabilities": [
+        "web quality"
       ]
     }
   ]
