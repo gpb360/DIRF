@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import {
   assertReviewRoundRecorded,
+  attemptIdleDays,
+  lastActivity,
   projectWorkSnapshot,
   readSettings,
   recordedReviewEntries,
@@ -26,7 +28,6 @@ import {
   validateReview,
 } from "../skills/code-review/scripts/review-report.mjs";
 
-const DAY_MS = 86_400_000;
 const OPEN_STATES = new Set(["planned", "in_progress", "blocked"]);
 const GH_TIMEOUT_MS = 20_000;
 const NOTICE_GH_TIMEOUT_MS = 5_000;
@@ -284,16 +285,6 @@ function attemptReviewPr(folder) {
   }
 }
 
-function lastActivity(attempt) {
-  let latest = Date.parse(attempt.updated_at || attempt.created_at || 0) || 0;
-  const observed = Date.parse(attempt.execution?.observed_at || 0) || 0;
-  if (observed > latest) latest = observed;
-  if (attempt.handoff_path) {
-    try { latest = Math.max(latest, statSync(attempt.handoff_path).mtimeMs); } catch { /* removed since the snapshot */ }
-  }
-  return latest;
-}
-
 function staleAttemptDays() {
   const days = readSettings().stale_attempt_days;
   return Number.isInteger(days) && days > 0 ? days : 7;
@@ -462,7 +453,7 @@ export function boardSnapshot(slug, { checkout, now = new Date(), gh = defaultGh
       return prView(pr, reviewFor(pr, [folder]), { ...viewContext, link: links.get(number) });
     });
     const activity = lastActivity(attempt);
-    const idleDays = activity ? Math.max(0, Math.floor((now.getTime() - activity) / DAY_MS)) : null;
+    const idleDays = attemptIdleDays(attempt, now);
     return {
       id: attempt.id,
       name: attempt.name,

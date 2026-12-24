@@ -1409,7 +1409,7 @@ function startupDetailLines(result) {
   const lines = [];
   if (page.total) {
     lines.push(`Unresolved work: ${page.items.length} of ${page.total} shown, ${page.omitted} omitted.`);
-    lines.push(...page.items.map(row => `  ${row.kind}: ${row.attempt_id}${row.requirement_id ? ` ${row.requirement_id}` : ""} (see ${row.detail_ref.path})`));
+    lines.push(...page.items.map(row => `  ${row.kind}: ${row.attempt_id}${row.requirement_id ? ` ${row.requirement_id}` : ""}${row.idle_days != null ? ` · idle ${row.idle_days}d` : ""} (see ${row.detail_ref.path})`));
     if (page.next_cursor) lines.push(`More: dirf state active --path ${shellLiteral(result.checkout)} --unresolved-work-cursor ${page.next_cursor} --json`);
   }
   if (result.warnings.length) lines.push(`Warnings: ${[...new Set(result.warnings.map(warning => warning.code))].join(", ")} (see current summary).`);
