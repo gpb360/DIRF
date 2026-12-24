@@ -35,6 +35,15 @@ export function storeHome() {
   return process.env.DIRF_HOME || join(homedir(), ".dirf");
 }
 
+// The pre-DIRF_HOME location. Modules that need to read a file that may still
+// live here (trusted sources moved into the store without a migration) take
+// the path from this export — never from a homedir() join of their own, which
+// the state-boundary release gate rejects outside state.js. DIRF_LEGACY_HOME
+// overrides it the way DIRF_HOME overrides the store root, for isolated tests.
+export function legacyStoreHome() {
+  return process.env.DIRF_LEGACY_HOME || join(homedir(), ".dirf");
+}
+
 export function registryPath() {
   return join(storeHome(), "projects.json");
 }
