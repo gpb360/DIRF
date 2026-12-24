@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createAttemptInStore, getAttempt, recordProgress, registerProject,
-  storeProjectDir, updateAttemptLifecycle, writeHandoff,
+  setAttemptScope, storeProjectDir, updateAttemptLifecycle, writeHandoff,
 } from "../src/state.js";
 
 function fixture(t, phases = ["verify"]) {
@@ -70,6 +70,17 @@ test("a stale task checkpoint cannot borrow freshness from a newer shared summar
   writeHandoff(slug, "# Fresh project summary\n");
   assert.throws(() => updateAttemptLifecycle(slug, attempt.id, "complete", { confirm: true }), /Task handoff is older/);
   assert.equal(getAttempt(slug, attempt.id).status, "in_progress");
+});
+
+test("a scope declared or cleared after the checkpoint is not a phase write", (t) => {
+  const { slug, attempt } = fixture(t);
+  recordProgress(slug, { attemptId: attempt.id, phase: "verify", message: "Verified", next: "Complete" });
+  // The guard's own deny message tells a session to re-declare or clear the
+  // scope mid-attempt. A boundary declaration is not work, so it must not
+  // make the current handoff look stale to completion.
+  setAttemptScope(slug, attempt.id, ["src/**"]);
+  setAttemptScope(slug, attempt.id, []);
+  assert.equal(updateAttemptLifecycle(slug, attempt.id, "complete", { confirm: true }).status, "done");
 });
 
 test("completion rejects a handoff from another task or an earlier phase", (t) => {
