@@ -63,7 +63,9 @@ test("the bootstrap block leaves the store slug a placeholder", () => {
   // identifier for this checkout — so committed host files must not name it.
   // `dirf state which` resolves the real slug at run time.
   const block = bootstrapBlock();
-  assert.match(block, /~\/\.dirf\/projects\/<slug>/, "store path keeps the <slug> placeholder");
+  assert.match(block, /<store-root>\/projects\/<slug>/, "store path keeps the <slug> placeholder");
+  assert.match(block, /unless overridden/, "the store root names the override");
+  assert.match(block, /trusted-sources\.json/, "the .dirf/ exemption names project trust configuration");
   const legacyIdentifier = ["a", "mf", "-", "dirf"].join("");
   assert.ok(!block.includes(legacyIdentifier), "no legacy package identifier in injected prose");
 });

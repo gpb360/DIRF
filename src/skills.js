@@ -18,7 +18,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import { loadJson, SKILLS, ROOT, isMaterializedCopy } from "./paths.js";
 import { loadUnit } from "./folders.js";
-import { storeHome } from "./state.js";
+import { legacyStoreHome, storeHome } from "./state.js";
 
 // Home roots (resolved at call time). By default only the running host's own
 // roots are scanned: `.agents/skills` (shared by Claude and Codex) plus the
@@ -695,7 +695,20 @@ export function enrichDiscovered(discovered) {
 }
 
 export function loadTrustedSources(projectRoot) {
-  const files = [{ path: join(storeHome(), "trusted-sources.json"), provider: "host" }];
+  // The host file moved from the default home location into the store root
+  // without a migration. When the store root is overridden elsewhere and no
+  // copy exists there yet, fall back to the legacy location so existing
+  // trust keeps resolving.
+  const hostPath = join(storeHome(), "trusted-sources.json");
+  if (!existsSync(hostPath) && storeHome() !== legacyStoreHome()) {
+    const legacyPath = join(legacyStoreHome(), "trusted-sources.json");
+    if (existsSync(legacyPath)) return readTrustedSources(legacyPath, projectRoot);
+  }
+  return readTrustedSources(hostPath, projectRoot);
+}
+
+function readTrustedSources(hostPath, projectRoot) {
+  const files = [{ path: hostPath, provider: "host" }];
   if (projectRoot) files.push({ path: join(projectRoot, ".dirf", "trusted-sources.json"), provider: "project" });
   const sources = [];
   for (const file of files) {

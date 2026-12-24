@@ -39,7 +39,8 @@ test("dirf setup writes the DIRF bootstrap block into CONTEXT.md and AGENTS.md",
     assert.ok(content.includes("dirf:bootstrap"), `${file} carries the marker`);
     assert.match(content, /`dirf state active`/);
     assert.match(content, /Never read or write `\.dirf\//);
-    assert.match(content, /~\/\.dirf\/projects\//, `${file} names the portable store location`);
+    assert.match(content, /<store-root>\/projects\/<slug>/, `${file} names the portable store location`);
+    assert.match(content, /trusted-sources\.json/, `${file} names the project trust configuration the .dirf/ rule exempts`);
     assert.ok(!content.includes(home), `${file} stays machine-portable (no absolute store path in committed files)`);
   }
   // A second run must not duplicate the block.

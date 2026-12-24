@@ -177,6 +177,10 @@ _Avoid_: Attempt status, trash
 A dirty or conflicted worktree that cannot be archived or deleted. It remains visible until its Git state is resolved by the user.
 _Avoid_: Cleanup candidate, archived worktree
 
+**Shared Store**:
+One canonical DIRF state directory reached by several machines through `DIRF_HOME`, giving them a single attempt ledger. One attempt has one owning machine at a time; a machine joins a project it cannot derive a slug for via `dirf state link`. It is the accepted exception to the no-sync non-goal, not multi-user sync. See [ADR-0002](docs/agents/domain/adr/0002-shared-store-via-dirf-home.md).
+_Avoid_: Multi-user sync, state replication, cloud state
+
 <!-- dirf:bootstrap -->
 ## DIRF — coordination bootstrap
 
