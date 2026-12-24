@@ -17,6 +17,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { resolveGoverningArtifact, validateArtifactGraph, validatePlanDelta } from "./artifacts.js";
 import { addChangedFiles, compactProgressLists, historyEntries, mergeProgressHistory, parseCurrentHandoff, updateProgressSection } from "./handoff-update.js";
+import { normalizeScopePattern } from "./scope.js";
 import { parseSummaryCursor, SUMMARY_PAGE_SIZE, validateRequirementMappingUpdate } from "./summary-validation.js";
 // The review-json built-in check enforces the real review artifact schema —
 // the one the pr-review playbook's declared validation (`dirf review ready
@@ -33,6 +34,15 @@ const MAX_CHILD_EXECUTIONS = 64;
 
 export function storeHome() {
   return process.env.DIRF_HOME || join(homedir(), ".dirf");
+}
+
+// The pre-DIRF_HOME location. Modules that need to read a file that may still
+// live here (trusted sources moved into the store without a migration) take
+// the path from this export — never from a homedir() join of their own, which
+// the state-boundary release gate rejects outside state.js. DIRF_LEGACY_HOME
+// overrides it the way DIRF_HOME overrides the store root, for isolated tests.
+export function legacyStoreHome() {
+  return process.env.DIRF_LEGACY_HOME || join(homedir(), ".dirf");
 }
 
 export function registryPath() {
@@ -2393,6 +2403,37 @@ function claimAttemptCheckoutLocked(slug, idOrName, worktreePath, now = new Date
 
 export function claimAttemptCheckout(slug, idOrName, worktreePath, now = new Date()) {
   return withProgressLock(slug, () => claimAttemptCheckoutLocked(slug, idOrName, worktreePath, now));
+}
+
+// Declare (or clear) an attempt's edit scope: the optional path boundary the
+// opt-in edit guard enforces. Declared before work starts, so the boundary
+// lives in DIRF state, not in task prose. An empty or undefined list clears.
+// Patterns are normalized and refused here, on write, when they could never
+// match (src/scope.js owns the rule), so a stored scope always names
+// something. A boundary declaration is not work: it leaves updated_at alone,
+// so a gated completion still sees the task handoff as current.
+export function setAttemptScopeLocked(slug, idOrName, paths) {
+  const attempt = getAttempt(slug, idOrName);
+  if (!attempt.tracked) throw new Error(`Attempt ${attempt.id} is historical. Start tracking it first.`);
+  let scope;
+  if (paths === undefined || paths === null || (Array.isArray(paths) && paths.length === 0)) {
+    scope = null;
+  } else {
+    if (!Array.isArray(paths)) throw new Error("scope paths must be an array of glob strings");
+    const trimmed = paths.map((entry) => String(entry).trim());
+    if (!trimmed.length || trimmed.some((entry) => !entry)) {
+      throw new Error("--paths requires at least one non-empty path pattern");
+    }
+    scope = { paths: trimmed.map(normalizeScopePattern) };
+  }
+  const stored = { ...attempt };
+  if (scope) stored.scope = scope;
+  else delete stored.scope;
+  return writeAttempt(slug, stored);
+}
+
+export function setAttemptScope(slug, idOrName, paths) {
+  return withProgressLock(slug, () => setAttemptScopeLocked(slug, idOrName, paths));
 }
 
 function executionIsFresh(execution, now) {

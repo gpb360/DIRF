@@ -69,7 +69,7 @@ export function bootstrapBlock() {
     "## DIRF — coordination bootstrap",
     "",
     "- Start every session with `dirf state active` and follow what it reports: reuse an active attempt, build new work only when idle, stop and ask on conflict.",
-    `- Canonical state lives outside this repo at \`~/.dirf/projects/<slug>\` — resolve the exact path with \`dirf state which\`. Never read or write \`.dirf/\` directly — it is legacy/inert.`,
+    `- Canonical state lives outside this repo under the DIRF store root (\`~/.dirf\` by default unless overridden) at \`<store-root>/projects/<slug>\` — resolve the exact path with \`dirf state which\`. Never read or write \`.dirf/\` inside this repo — it is legacy/inert, except \`<repo>/.dirf/trusted-sources.json\`, which DIRF still reads as project trust configuration.`,
     "- Resume with `dirf resume <name-or-id>`; read the project handoff with `dirf show me the handoff`.",
     "",
   ].join("\n");
