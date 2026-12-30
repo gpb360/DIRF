@@ -343,6 +343,19 @@ test("discover indexes backticked /skill references from bodies", () => {
   assert.equal(idx["grilling"].references, undefined);
 });
 
+test("discover indexes direct Skill tool calls as references", () => {
+  const root = makeRoot();
+  const body = (name, text) => write(join(root, "skills", name), "SKILL.md", `---\nname: ${name}\ndescription: d\n---\n${text}`);
+  // The wording that current upstream releases use.
+  body("grill-with-docs", 'Call the Skill tool twice, for "grilling" and "domain-modeling".');
+  body("implement", "Then call the Skill tool with `code-review` on the branch, and call the Skill tool with \"tdd\".");
+  body("prose", 'Do not call the Skill tool with "never-run". Name "quoted-word" in the summary, and which skills to call the Skill tool for. A "plain" quote.');
+  const idx = skills.discover(root);
+  assert.deepEqual(idx["grill-with-docs"].references, ["domain-modeling", "grilling"]);
+  assert.deepEqual(idx.implement.references, ["code-review", "tdd"]);
+  assert.equal(idx.prose.references, undefined);
+});
+
 test("lintSkillMetadata surfaces spec-level quality warnings, never false on clean skills", () => {
   const clean = { name: "tdd", path: "/s/tdd", description: "Use when the user wants to build features test-first or mentions red-green-refactor", body_lines: 38 };
   assert.deepEqual(skills.lintSkillMetadata(clean), []);

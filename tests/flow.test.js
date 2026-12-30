@@ -491,6 +491,61 @@ test("an explicit human router binds its engine and every model dependency", () 
   assert.deepEqual(flow.gaps, []);
 });
 
+test("an explicit human router finds its engine when no description names the capability", () => {
+  const selection = {
+    playbook: "improve-plan", agents: [],
+    skill_flow: { label: "decide", steps: [{ stage: "decide", capability: "plan interview", reason: "Resolve decisions" }] },
+  };
+  const skills = {
+    "grill-with-docs": {
+      path: "/user/grill-with-docs", provider: "codex", invocation: "user",
+      capabilities: ["plan interview"], references: ["domain-modeling", "grilling"],
+    },
+    "domain-modeling": {
+      path: "/model/domain-modeling", provider: "codex", invocation: "model",
+      capabilities: ["domain modeling"], description: "Build and sharpen a domain model",
+    },
+    grilling: {
+      path: "/model/grilling", provider: "codex", invocation: "model",
+      description: "Grill the user relentlessly about a decision or idea",
+    },
+  };
+  const flow = buildFlow(selection, { task: "grill with docs before implementation" }, skills);
+  assert.deepEqual(flow.steps.map(({ skill }) => skill), ["grill-with-docs", "grilling", "domain-modeling"]);
+  assert.deepEqual(flow.gaps, []);
+
+  // Two undeclared references: guessing would be unsafe, so the gap stays.
+  const { capabilities: _declared, ...undeclared } = skills["domain-modeling"];
+  const ambiguous = buildFlow(selection, { task: "grill with docs before implementation" },
+    { ...skills, "domain-modeling": undeclared });
+  assert.equal(ambiguous.gaps[0].code, "invalid_router_reference");
+  assert.equal(ambiguous.gaps[0].blocking, true);
+});
+
+test("Grill With Docs keeps its documentation step when only the bundled skills exist", () => {
+  const selection = {
+    playbook: "improve-plan", agents: [],
+    skill_flow: { label: "decide", steps: [{ stage: "decide", capability: "plan interview", reason: "Resolve decisions" }] },
+  };
+  const withDocs = buildFlow(selection, { task: "grill me with docs on team accounts" }, {});
+  assert.deepEqual(withDocs.steps.map(({ skill }) => skill), ["grill-with-docs", "plan-interview", "domain-modeling"]);
+  assert.ok(withDocs.steps.every(({ status }) => status === "fallback"));
+  assert.equal(withDocs.steps[0].human_checkpoint, true);
+  assert.deepEqual(withDocs.gaps, []);
+
+  // An installed interview and an installed dependency stay authoritative.
+  const mixed = buildFlow(selection, { task: "grill with docs on team accounts" }, {
+    "my-interview": { path: "/m/i", provider: "codex", invocation: "model", capabilities: ["plan interview"], description: "d" },
+    "domain-modeling": { path: "/m/d", provider: "codex", invocation: "model", capabilities: ["domain modeling"], description: "d" },
+  });
+  assert.deepEqual(mixed.steps.map(({ skill, status }) => [skill, status]),
+    [["grill-with-docs", "fallback"], ["my-interview", "installed"], ["domain-modeling", "installed"]]);
+
+  for (const task of ["grill me on team accounts", "Do not grill me with docs; grill me instead"]) {
+    assert.deepEqual(buildFlow(selection, { task }, {}).steps.map(({ skill }) => skill), ["plan-interview"], task);
+  }
+});
+
 test("an explicit human router fails when any referenced model dependency is missing", () => {
   const selection = {
     playbook: "improve-plan", agents: [],

@@ -137,4 +137,11 @@ published tree. Sanitized `.env.example`, `.env.sample`, and `.env.template`
 files are allowed, but are still scanned for secret patterns. Publication
 screening is a limited check, not a guarantee that no private data exists.
 
-MIT license — see [LICENSE](LICENSE).
+## Credits
+
+The Grill With Docs and domain modeling skills adapt
+[Matt Pocock's skills](https://github.com/mattpocock/skills). DIRF adds the
+saved state, gates, and handoffs around the interview. The pull request
+playbooks adapt [tstack](https://github.com/t3dotgg/tstack) by Theo Browne.
+
+MIT license — see [LICENSE](LICENSE), including the notices for adapted work.

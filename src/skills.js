@@ -14,7 +14,7 @@
 //     (catches skills like ui-ux-pro-max that ship no SKILL.md)
 //   - scan ~/.zcode/.../skills roots too (catches skills like superpowers)
 import { readFileSync, readdirSync, statSync, realpathSync, existsSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import { loadJson, SKILLS, ROOT, isMaterializedCopy } from "./paths.js";
 import { loadUnit } from "./folders.js";
@@ -215,16 +215,24 @@ function stripFrontmatter(text) {
   return text.slice(end + 4).trim();
 }
 
-// Backticked /skill references are the ecosystem's de-facto dependency
-// mechanism ("Run a `/grilling` session."). Precise by construction: only
-// backtick-wrapped slash-commands count, so paths and prose never do. The
+// Skill bodies name their dependencies in two ways: a backticked command
+// ("Run a `/grilling` session.") or a direct Skill tool call ("Call the Skill
+// tool twice, for "grilling" and "domain-modeling"."). Precise by construction:
+// a name counts only as a backticked slash-command, or as the quoted argument
+// list of an affirmative Skill tool call, so paths and prose never do. The
 // index records them so `skills scan` can resolve referenced-but-absent
 // skills — DIRF's agnostic promise extended from registries to bodies.
-function backtickSkillRefs(body) {
-  const refs = [];
-  const re = /`\/([a-z0-9][a-z0-9-]*)`/g;
-  let m;
-  while ((m = re.exec(body || ""))) refs.push(m[1]);
+const QUOTED_SKILL = '(?:"[a-z0-9][a-z0-9-]*"|`[a-z0-9][a-z0-9-]*`)';
+const SKILL_TOOL_CALL = new RegExp(
+  `(\\b(?:not|never|don[’']t)\\s+)?\\b[Cc]alls?\\s+the\\s+Skill\\s+tool(?:\\s+(?:once|twice|\\w+\\s+times))?,?\\s+(?:with|for)\\s+` +
+  `(${QUOTED_SKILL}(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)${QUOTED_SKILL})*)`, "g");
+
+function bodySkillRefs(body) {
+  const text = body || "";
+  const refs = [...text.matchAll(/`\/([a-z0-9][a-z0-9-]*)`/g)].map((match) => match[1]);
+  for (const [, negated, list] of text.matchAll(SKILL_TOOL_CALL)) {
+    if (!negated) refs.push(...[...list.matchAll(/["`]([a-z0-9-]+)["`]/g)].map((match) => match[1]));
+  }
   return [...new Set(refs)].sort();
 }
 
@@ -527,7 +535,7 @@ function indexOne(path, index) {
   const capabilities = metadataList(typeof fm === "object" ? fm.capabilities : undefined);
   // Self-references (a skill's help text mentioning its own /name) are not
   // dependencies — drop them so the reference graph stays meaningful.
-  const references = backtickSkillRefs(body).filter((ref) => ref !== name);
+  const references = bodySkillRefs(body).filter((ref) => ref !== name);
   index[name] = {
     name,
     path: folder,
@@ -675,6 +683,8 @@ export function bundledSkills() {
         path: unit.folder,
         description: unit.meta.description || "",
         capabilities: unit.meta.capabilities || [],
+        // Bundled units declare dependencies as DAG edges, not in prose.
+        ...(unit.meta.uses?.length ? { uses: unit.meta.uses.map((unitPath) => basename(unitPath)) } : {}),
         provider: "dirf",
         invocation: skillInvocation(unit.folder, unit.meta),
         body_lines: unit.body.split(/\r?\n/).length,
