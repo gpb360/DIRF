@@ -181,7 +181,8 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   the request keeps its checkpoint and its documentation step from the bundled
   skills. "Grill me with docs" now selects it too.
 - **Credit** — LICENSE and README credit Matt Pocock for the skills that
-  `grill-with-docs` and `domain-modeling` adapt.
+  `grill-with-docs`, `domain-modeling`, `code-review`, `handoff`, `research`,
+  `to-spec`, `to-tickets`, and `wait-what` adapt.
 - **Partial reviews in `dirf review loop`** — a review with no blocking finding
   qualifies only when it is a full review with complete evidence. When no review
   of the three has a blocking finding but fewer than two qualify, the loop stops

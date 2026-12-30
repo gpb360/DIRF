@@ -51,9 +51,10 @@ SOFTWARE.
 
 ---
 
-The skills `grill-with-docs` and `domain-modeling` adapt the skills of the same
-names by Matt Pocock (https://github.com/mattpocock/skills), used under the MIT
-License:
+The skills `grill-with-docs`, `domain-modeling`, `code-review`, `handoff`,
+`research`, `to-spec`, `to-tickets`, and `wait-what` adapt the skills of the
+same names by Matt Pocock (https://github.com/mattpocock/skills), used under
+the MIT License:
 
 MIT License
 
