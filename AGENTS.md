@@ -8,7 +8,7 @@ DIRF (Do It Right First) is a Node.js workflow kit with no runtime dependencies.
 
 ## What this is
 
-A task description becomes a small Markdown workflow, with an HTML view on request, using
+A task description becomes a small Markdown workflow and an HTML view, using
 the skills and agents available in the host project.
 
 DIRF coordination state (config, attempts, the canonical handoff) lives in a

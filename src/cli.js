@@ -416,9 +416,9 @@ function savePlan(plan, attempt, target) {
   return path;
 }
 
-// The Markdown set is always written. The HTML view is made when someone asks
-// for it, and refreshed when the attempt already has one.
-function renderPlan(planPath, target, { open = false, quiet = false, html = false } = {}) {
+// Writes the Markdown set for the agent and the HTML view for the person who
+// looks at the attempt.
+function renderPlan(planPath, target, { open = false, quiet = false } = {}) {
   const plan = JSON.parse(readFileSync(planPath, "utf-8"));
   const outDir = dirname(planPath);
   const slug = resolveProject(target).slug;
@@ -427,14 +427,6 @@ function renderPlan(planPath, target, { open = false, quiet = false, html = fals
   const kickoffPath = join(outDir, "kickoff.md");
   if (existsSync(kickoffPath)) writeFileSync(kickoffPath, `${kickoffPrompt(plan)}\n`, "utf-8");
   const htmlPath = join(outDir, "instructions.html");
-  if (!html && !open && !existsSync(htmlPath)) {
-    if (!quiet) {
-      console.log(`Instructions written: ${join(outDir, "README.md")}`);
-      const from = projectRoot() === projectRoot(target) ? "" : ` --path ${JSON.stringify(target)}`;
-      console.log(`Web view: dirf render ${plan.attempt?.id || basename(outDir)} --open${from}`);
-    }
-    return;
-  }
   writeFileSync(htmlPath, buildHtml(plan, bindings), "utf-8");
   if (!quiet) console.log(`Spec kit rendered: ${htmlPath}`);
   if (open) openBrowserAt(htmlPath);
@@ -646,7 +638,7 @@ function cmdRender(args) {
   }
   const bindings = refreshSkillBindings(plan, readAttemptSkillBindings(project.slug, attempt.id), target);
   writeAttemptSkillBindings(project.slug, attempt.id, bindings);
-  renderPlan(planPath, target, { open: args.open, html: true });
+  renderPlan(planPath, target, { open: args.open });
 }
 
 function publicAttemptForSlug(slug, attempt, context = null) {
@@ -2523,7 +2515,7 @@ Usage:
   dirf create <name> "<task>" [--path DIR] [--profile FILE] [--models FILE] [--providers LIST] [--playbooks DIR]   JSON only
   dirf learn [URL|FILE|TEXT] [--path DIR] [--profile FILE] [--file FILE] [--language CODE] [--name NAME] [--json]
                                                       ingest a source; implementation requires an accepted recommendation and decision
-  dirf render <name-or-id> [--path DIR] [--open|--kickoff]  re-render an attempt with its web view; --kickoff prints a startup prompt
+  dirf render <name-or-id> [--path DIR] [--open|--kickoff]  re-render an attempt; --kickoff prints a startup prompt
   dirf validate <folder>                              validate a folder DAG
   dirf graph <folder>                                 print ordered folder DAG
   dirf run <folder> [--no-focused-output]             print deterministic execution handoff

@@ -50,7 +50,7 @@ try {
 
   let out = run(["build", "smoke", "build a landing page", "--path", TARGET]);
   assertContains(out, "Attempt saved:");
-  assertContains(out, "Instructions written:");
+  assertContains(out, "Spec kit rendered:");
   const planOutput = run(["plan", "planned", "build an account portal", "--path", TARGET]);
   assertContains(planOutput, "Lifecycle: discover -> model -> specify -> slice -> handoff");
   const researchOutput = run(["plan", "researched", "build an account portal", "--path", TARGET, "--research"]);
@@ -73,8 +73,7 @@ try {
   const html = join(attempt, "instructions.html");
   const detail = join(attempt, "agents", "frontend-developer.md");
   const handoff = join(attempt, "HANDOFF.md");
-  if (existsSync(html)) throw new Error("dirf build wrote the web view before anyone asked for it");
-  for (const path of [wfJson, readme, detail, handoff]) if (!existsSync(path)) throw new Error(`missing expected output: ${path}`);
+  for (const path of [wfJson, readme, html, detail, handoff]) if (!existsSync(path)) throw new Error(`missing expected output: ${path}`);
 
   const readmeText = readFileSync(readme, "utf8");
   for (const text of ["Definition of Done", "Agent roster", "Capabilities", "Idea to ship"]) assertContains(readmeText, text);
@@ -104,8 +103,8 @@ try {
   const quietSnapshot = JSON.parse(readFileSync(join(attemptsRoot, quietAttemptId, "workflow.json"), "utf8"));
   if (quietSnapshot.focused_output !== false) throw new Error("--no-focused-output was not persisted");
 
-  assertContains(run(["render", attemptId, "--path", TARGET]), "Spec kit rendered:");
   if (!readFileSync(html, "utf8").startsWith("<!doctype html>")) throw new Error("HTML missing doctype");
+  assertContains(run(["render", "smoke", "--path", TARGET]), "Spec kit rendered:");
   assertContains(run(["render", attemptId, "--path", TARGET, "--kickoff"]), "You are executing the");
   assertContains(run(["list", "--path", TARGET]), attemptId);
   status = run(["status", "--path", TARGET]);

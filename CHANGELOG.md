@@ -134,11 +134,10 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
 
 ### Changed
 - **Smaller attempts** — attempts of one project link one saved copy of the
-  policy under `shared/policy/<digest>/`. `dirf build` and `dirf plan` no longer
-  write `instructions.html` or `kickoff.md`. Run `dirf render <attempt> --open`
-  for the web view and `dirf render <attempt> --kickoff` for the startup prompt.
-  Attempts that already have those files keep them, refreshed. Ten sample tasks
-  take 55% less space.
+  policy under `shared/policy/<digest>/`. The startup prompt is no longer a
+  separate `kickoff.md`. It stays in the HTML view with its Copy button, and
+  `dirf render <attempt> --kickoff` prints it. The HTML view itself does not
+  change. Ten sample tasks take 30% less space.
 - **Policy topics** — the workflow policy is now a core of about 8.5 KB plus
   topics in `policy/`: pull requests, writing, delegation, findings, models,
   interface, planning, and compaction. `policy.md` says when to read each one,

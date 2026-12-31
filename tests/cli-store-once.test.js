@@ -1,9 +1,9 @@
-// Attempts share one copy of the policy, and the web view and the kickoff
-// prompt are made on demand.
+// Attempts share one copy of the policy. Each attempt has its own HTML view,
+// and the kickoff prompt is a separate file only when an attempt had one.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { TIMEOUT, run } from "./helpers/cli-grill-e2e-harness.js";
@@ -41,13 +41,31 @@ test("attempts of one project link the same saved policy", () => {
     assert.equal(readFileSync(join(dirname(policy), name), "utf8"), text, name);
   }
   for (const { folder } of [first, second]) {
-    for (const name of ["policy.md", "policy", "kickoff.md", "instructions.html"]) {
+    for (const name of ["policy.md", "policy", "kickoff.md"]) {
       assert.equal(existsSync(join(folder, name)), false, name);
     }
   }
   const readme = readFileSync(join(second.folder, "README.md"), "utf8");
   const topic = /\[policy\/pull-requests\.md\]\(([^)]+)\)/.exec(readme);
   assert.ok(existsSync(resolve(second.folder, topic[1])));
+});
+
+test("every attempt has a complete HTML view", () => {
+  const { env, target, build } = project();
+  for (const [name, task] of [["one", "fix the login bug"], ["two", "review this pull request"]]) {
+    const { id, folder } = build(name, task);
+    const path = join(folder, "instructions.html");
+    const html = readFileSync(path, "utf8");
+    for (const heading of ["Next step", "Kickoff prompt", "Objective &amp; Definition of Done", "Phases", "Skill flow", "Agent roster", "If blocked"]) {
+      assert.ok(html.includes(`<h2>${heading}</h2>`), `${name}: ${heading}`);
+    }
+    // One file that opens anywhere: its style is inside it.
+    assert.match(html, /<style>/);
+    assert.doesNotMatch(html, /<link|<script src/);
+    rmSync(path);
+    run(["resume", id, "--path", target, "--json"], env, target);
+    assert.equal(readFileSync(path, "utf8"), html, "resume restores the view");
+  }
 });
 
 test("a policy changed by hand is restored, and an older version stays", () => {

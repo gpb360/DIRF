@@ -37,7 +37,6 @@ test("a mixed Grill Me request continues into the requested PR review", () => {
     workflow.workflow.phases.indexOf("confirm shared understanding"));
   assert.ok(workflow.skill_flow.steps.some((step) => step.skill === "code-review"));
   assert.match(readFileSync(join(attemptFolder, "README.md"), "utf8"), /Continued task[\s\S]*pr-review/);
-  run(["render", built.attempt.id, "--path", target], env, target);
   assert.match(readFileSync(join(attemptFolder, "instructions.html"), "utf8"), /Continued task[\s\S]*pr-review/);
 
   run(["resume", built.attempt.id, "--path", target, "--json"], env, target);

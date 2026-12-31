@@ -4,8 +4,8 @@
 
 DIRF turns a task into a small workflow for your coding agent. It inspects the
 project, finds the available skills and agents, and records the steps,
-boundaries, checks, and next action. You get Markdown instructions, and an HTML
-view of the same workflow when you ask for it.
+boundaries, checks, and next action. You get Markdown instructions and an HTML
+view of the same workflow.
 
 Each run is saved as an **attempt**. A later session can read its workflow and
 handoff to continue the work. DIRF prepares and records the work; your agent

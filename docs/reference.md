@@ -91,7 +91,7 @@ workflow folder
 ├── agents/
 │   ├── frontend-developer.md           # lazy-loaded detail per agent
 │   └── ...
-└── instructions.html                   # human render, made by `dirf render`
+└── instructions.html                   # self-contained human render (gitignored)
 
 ~/.dirf/projects/<slug>/shared/policy/<digest>/
 ├── policy.md                           # the core policy, and when to read each topic
@@ -208,7 +208,7 @@ Markdown and HTML.
 ```
 # building workflows
 dirf setup [path] [--tracker local] [--context single|multi] [--reserve-percent 5]
-dirf build  <name> "<task>" [--path DIR] [--profile FILE] [--models FILE] [--providers LIST] [--open]   full pipeline: route -> JSON -> md
+dirf build  <name> "<task>" [--path DIR] [--profile FILE] [--models FILE] [--providers LIST] [--open]   full pipeline: route -> JSON -> md + html
 dirf plan   <name> "<task>" [--path DIR] [--profile FILE] [--models FILE] [--providers LIST] [--research] discovery through handoff, without implementation
 dirf create <name> "<task>" [--path DIR] [--profile FILE] [--models FILE] [--providers LIST]             route -> workflow JSON only
 dirf render <name-or-id> [--path DIR] [--open|--kickoff]  render the latest matching attempt
