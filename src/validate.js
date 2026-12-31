@@ -323,11 +323,11 @@ export function validateSnapshot(data, label = "workflow") {
 
 function parseFrontmatter(path) {
   const text = readFileSync(path, "utf-8");
-  if (!text.startsWith("---\n")) throw new Error("missing opening frontmatter fence");
+  if (!/^---\r?\n/.test(text)) throw new Error("missing opening frontmatter fence");
   const end = text.indexOf("\n---", 4);
   if (end === -1) throw new Error("missing closing frontmatter fence");
   const fields = {};
-  for (const line of text.slice(4, end).split(/\r?\n/)) {
+  for (const line of text.slice(4, end).trimEnd().split(/\r?\n/)) {
     const m = FM_RE.exec(line);
     if (m) fields[m[1]] = m[2].trim();
   }

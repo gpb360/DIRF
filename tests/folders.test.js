@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { parseUnitReadme, resolveGraph, renderFolderHtml } from "../src/folders.js";
 import { ROOT } from "../src/paths.js";
+import { parseAgentMd } from "../src/renderer.js";
 
 function unit(root, name, kind, uses = [], details = []) {
   const folder = join(root, name);
@@ -73,5 +74,21 @@ test("every playbook reads the same with CRLF line endings", () => {
     const parsed = parseUnitReadme(unix.replace(/\n/g, "\r\n"), path);
     assert.deepEqual(parsed.meta, expected.meta, name);
     assert.equal(typeof parsed.meta.config, "object", name);
+  }
+});
+
+test("every agent reads the same with CRLF line endings", () => {
+  const agents = join(ROOT, "agents");
+  const folder = mkdtempSync(join(tmpdir(), "dirf-crlf-agents-"));
+  for (const name of readdirSync(agents).filter((file) => file.endsWith(".md"))) {
+    const unix = readFileSync(join(agents, name), "utf8").replace(/\r\n/g, "\n");
+    const [lf, crlf] = [join(folder, `lf-${name}`), join(folder, `crlf-${name}`)];
+    writeFileSync(lf, unix);
+    writeFileSync(crlf, unix.replace(/\n/g, "\r\n"));
+    const expected = parseAgentMd(lf);
+    const parsed = parseAgentMd(crlf);
+    assert.ok(Object.keys(expected.frontmatter).length > 1, name);
+    assert.deepEqual(parsed.frontmatter, expected.frontmatter, name);
+    assert.equal(parsed.body.replace(/\r\n/g, "\n"), expected.body, name);
   }
 });
