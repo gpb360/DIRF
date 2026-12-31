@@ -88,7 +88,10 @@ workflow folder
 ├── attempt.json                        # portable attempt identity
 ├── workflow.json                       # resolved workflow snapshot
 ├── README.md                           # authoritative router and frontmatter
-├── policy.md                           # the workflow policy (one level deep)
+├── policy.md                           # the core policy, and when to read each topic
+├── policy/                             # policy topics, loaded when their work starts
+│   ├── pull-requests.md
+│   └── ...
 ├── agents/
 │   ├── frontend-developer.md           # lazy-loaded detail per agent
 │   └── ...
@@ -446,7 +449,7 @@ skills/          bounded task-oriented skill folders
 tools/           isolated tool invocation folders
 registry/        agents, skill metadata, and legacy compatibility JSON
 agents/          bundled default agents (fallback-only — installed host agents always win)
-policies/        workflow-policy.md (embedded in every instruction set)
+policies/        workflow-policy.md (core, embedded in every instruction set) and topics/
 tests/           <domain>.test.js files using node:test
 scripts/         smoke.js integration check
 workflows/       authored reusable workflow folders

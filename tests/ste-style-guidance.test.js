@@ -26,7 +26,7 @@ test("policy and editing skills ask for mostly-STE style, not hard limits", () =
 });
 
 test("ste check findings are advisory and exit 1 is not a failed step", () => {
-  for (const path of ["policies/workflow-policy.md", "skills/unslop/README.md", "skills/ste100/README.md"]) {
+  for (const path of ["policies/topics/writing.md", "skills/unslop/README.md", "skills/ste100/README.md"]) {
     const text = read(path).replace(/\s+/g, " ");
     assert.match(text, /findings are advisory/, path);
     assert.match(text, /exit status 1/i, path);

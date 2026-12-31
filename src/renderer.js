@@ -1,7 +1,8 @@
 // Renders workflow Markdown and its self-contained HTML view.
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { AGENTS_DIR, ROOT } from "./paths.js";
+import { policyText, policyTopics, requiredPolicyTopics } from "./policy.js";
 import { SKILL_STATUS, missingSkillFiles, skillIsIncomplete } from "./skills.js";
 
 const GOVERNANCE_MARKER = "<!-- governance:v1 -->";
@@ -317,6 +318,8 @@ export function buildInstructions(workflow, outDir, skillBindings = []) {
   const wf = workflow.workflow || {};
   const agents = workflow.agents || [];
   const flow = workflow.skill_flow;
+  const topics = policyTopics();
+  const neededTopics = requiredPolicyTopics(workflow, topics);
   const written = [];
   const skillUnits = (flow?.steps || []).map((step, index) => ({
     ...step,
@@ -486,6 +489,9 @@ export function buildInstructions(workflow, outDir, skillBindings = []) {
     "",
     "## Policy",
     "Read [policy.md](policy.md) before editing.",
+    ...(neededTopics.length ? [
+      `This task also needs ${neededTopics.map((name) => `[policy/${name}.md](policy/${name}.md)`).join(", ")}. Read ${neededTopics.length === 1 ? "it" : "them"} with the policy.`,
+    ] : []),
     "",
     "## If blocked",
     wf.recovery || "_(no recovery contract declared)_",
@@ -532,10 +538,18 @@ export function buildInstructions(workflow, outDir, skillBindings = []) {
 
   const policySrc = resolve(ROOT, workflow.policy || "policies/workflow-policy.md");
   const policyDst = join(outDir, "policy.md");
-  try {
-    writeFileSync(policyDst, readFileSync(policySrc, "utf-8"), "utf-8");
+  const topicsSub = join(outDir, "policy");
+  rmSync(topicsSub, { recursive: true, force: true });
+  if (existsSync(policySrc)) {
+    writeFileSync(policyDst, policyText(policySrc, topics), "utf-8");
     written.push(policyDst);
-  } catch { /* policy missing — non-fatal */ }
+    mkdirSync(topicsSub, { recursive: true });
+    for (const { name, text } of topics) {
+      const topicPath = join(topicsSub, `${name}.md`);
+      writeFileSync(topicPath, text, "utf-8");
+      written.push(topicPath);
+    }
+  }
 
   for (const a of agents) {
     written.push(writeAgentDetail(a, agentsSub, workflow));

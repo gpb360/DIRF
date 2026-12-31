@@ -14,6 +14,7 @@ export const SKILLS = join(ROOT, "registry", "skills.json");
 export const PLAYBOOKS = join(ROOT, "registry", "playbooks.json");
 export const PLAYBOOK_DIR = join(ROOT, "playbooks");
 export const POLICY = join(ROOT, "policies", "workflow-policy.md");
+export const POLICY_TOPICS_DIR = join(ROOT, "policies", "topics");
 
 export function loadJson(path) {
   return JSON.parse(readFileSync(path, "utf-8"));

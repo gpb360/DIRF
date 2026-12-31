@@ -24,7 +24,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import * as readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
-import { ROOT, REGISTRY, SKILLS, PLAYBOOKS, PLAYBOOK_DIR, POLICY, fileHash, folderHash, loadJson } from "./paths.js";
+import { ROOT, REGISTRY, SKILLS, PLAYBOOKS, PLAYBOOK_DIR, fileHash, folderHash, loadJson } from "./paths.js";
 import { collectRoutingFacts, loadPlaybooks, recommend } from "./router.js";
 import { detectWorktreeTool } from "./worktree-tool.js";
 import { applyJanitor, formatBinReport, formatJanitorReport, formatPurgeReport, listBin, planJanitor, purgeBin, restoreFromBin } from "./worktree-janitor.js";
@@ -48,6 +48,7 @@ import {
   verifyEvidenceLedger,
 } from "./governance.js";
 import { DEFAULT_ISSUE_POLICY } from "./issue-governance.js";
+import { policyHash } from "./policy.js";
 import { buildModelAdvice, normalizeModelCatalog } from "./model-advice.js";
 import { checkoutRoot as skillCheckoutRoot, materializeSkills, removeMaterializedSkills } from "./skill-materialize.js";
 import { binding as skillBinding } from "./skill-bindings.js";
@@ -219,7 +220,7 @@ function buildPlan(name, task, path, reservePercent = 5, compaction = null, focu
       agents_registry: fileHash(REGISTRY),
       skills: fileHash(SKILLS),
       playbooks: folderHash(PLAYBOOK_DIR),
-      policy: fileHash(POLICY),
+      policy: policyHash(),
     },
     lifecycle: LIFECYCLE,
     context_reserve_percent: reservePercent,
