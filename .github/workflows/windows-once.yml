@@ -6,10 +6,33 @@ on:
 permissions:
   contents: read
 jobs:
+  open:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version: '22' }
+      - run: node src/cli.js validate
+      - shell: pwsh
+        run: |
+          $env:DIRF_HOME = "$env:RUNNER_TEMP\store & 100% #1"
+          $t = "$env:RUNNER_TEMP\target"; git init -q $t
+          node src\cli.js setup $t
+          node src\cli.js build demo "fix the login bug" --path $t
+          node src\cli.js render demo --path $t --open
+          if ($LASTEXITCODE -ne 0) { throw "render failed: $LASTEXITCODE" }
+          foreach ($i in 1..40) {
+            $hit = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'msedge.exe' -and $_.CommandLine -like '*instructions.html*' }
+            if ($hit) { break }; Start-Sleep -Milliseconds 500
+          }
+          $hit | Select-Object -First 1 Name, CommandLine | Format-List
+          if (-not $hit) { throw "no program opened the page" }
   suite:
     runs-on: windows-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { shard: [1, 2, 3, 4], ref: [fix, fix-lf, before-139] } }
+    strategy: { fail-fast: false, matrix: { shard: [1, 2, 3, 4], ref: [fix, fix-lf] } }
     env: { TEMP: 'D:\a\_temp', TMP: 'D:\a\_temp' }
     steps:
       - if: matrix.ref != 'fix'
@@ -21,4 +44,5 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with: { node-version: '22' }
       - run: npm ci --ignore-scripts
+      - run: git config --global user.name test && git config --global user.email test@example.com
       - run: node --test --test-shard=${{ matrix.shard }}/4
