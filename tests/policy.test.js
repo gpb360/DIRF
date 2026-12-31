@@ -44,7 +44,7 @@ test("rules that apply to any task stay in the core", () => {
   for (const rule of [
     /Only the orchestrator starts agents/, /`Complete` requires a review of the current commit/,
     /"full stop" or "full send"/, /never merge it/, /they do not grant their own execution authority/,
-    /mark the claim unverified/, /checks completed, and review completed/, /Leave commit messages and code without attribution/, /Start each comment an agent posts for the user, on an issue/,
+    /mark the claim unverified/, /checks completed, and review completed/, /Leave commit messages and code without attribution/, /Start each comment an agent posts for the user, on an issue/, /never guess a model\. The `pr-communication` skill has the exact format/,
     /Define verification gates before merge or release/, /More rules, such as the Review Ladder, are in topic files/, /Never put side observations in HANDOFF\.md/, /loop after 5 rounds/,
   ]) assert.match(core, rule);
 });

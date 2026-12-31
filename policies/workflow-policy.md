@@ -70,7 +70,8 @@ repository, `policy/` beside this file in an attempt.
   attribution win.
 - Start each comment an agent posts for the user, on an issue or a pull
   request, with a note that names the model and harness. Use the name the
-  harness reports, and never guess a model.
+  harness reports, and never guess a model. The `pr-communication` skill has
+  the exact format.
 - When the user says "full stop" or "full send", or says that nobody watches
   the thread, the user is absent. Whatever playbook the task routed to, also
   apply DIRF's bundled `unattended-delivery` skill and the skills it names.
