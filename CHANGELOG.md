@@ -182,6 +182,11 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   fails, no reviewer starts; the check output goes to the commit's author.
 
 ### Fixed
+- **`--open` on Windows** — `dirf build`, `dirf plan`, and `dirf render` with
+  `--open` stopped with a stack trace, because `start` is a shell command and not
+  a program. They now use the Windows file handler. The page also opens when its
+  path has a space, `#`, `%`, or `&`. On every system, when no program can open
+  the page, DIRF prints its path and the command still succeeds.
 - **Grill With Docs starts every time** — DIRF reads skill dependencies
   written as a direct Skill tool call (`Call the Skill tool twice, for
   "grilling" and "domain-modeling"`), as current releases of Matt Pocock's
