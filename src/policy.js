@@ -31,6 +31,14 @@ export function policyText(corePath = POLICY, topics = policyTopics()) {
   ].join("\n");
 }
 
+// Every policy file, by its path beside policy.md.
+export function policyFiles(corePath = POLICY, topics = policyTopics()) {
+  return {
+    "policy.md": policyText(corePath, topics),
+    ...Object.fromEntries(topics.map(({ name, text }) => [`policy/${name}.md`, text])),
+  };
+}
+
 // Topics that the routed task is certain or likely to need, named in the
 // attempt README so the agent reads them at the start. A false match costs one
 // short file. A miss still reaches the agent through the index.

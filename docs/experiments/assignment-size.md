@@ -39,7 +39,7 @@ npm run check:release
 Without `--summary`, the report includes both complete assignments and their
 SHA-256 hashes for inspection or restoration. It reports UTF-8 bytes, not
 token estimates. Candidate size includes every candidate instruction; there
-is no hidden extra prompt. Linked policy, kickoff and detail files stay unchanged
+is no hidden extra prompt. Linked policy and detail files stay unchanged
 and are included in the generated-pack accounting, even though a host may load
 only some of them. The script creates and removes only its own unique scratch
 directory inside the checkout. It makes no model, provider or state calls.

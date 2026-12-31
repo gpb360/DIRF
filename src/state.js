@@ -322,6 +322,22 @@ export function storeAttemptDir(slug, attemptId) {
   return join(storeProjectDir(slug), "attempts", storeSegment(attemptId, "attempt id"));
 }
 
+// Files that many attempts share, saved once per distinct content. The folder
+// name is a digest of the files, so an attempt keeps the exact version it links
+// to when a later DIRF ships another one. A file changed by hand is restored.
+export function saveSharedFiles(slug, kind, files) {
+  const entries = Object.entries(files).sort(([a], [b]) => a.localeCompare(b));
+  const digest = createHash("sha256").update(JSON.stringify(entries)).digest("hex").slice(0, 16);
+  const folder = join(storeProjectDir(slug), "shared", storeSegment(kind, "shared kind"), digest);
+  for (const [name, text] of entries) {
+    const path = join(folder, name);
+    if (existsSync(path) && readFileSync(path, "utf8") === text) continue;
+    mkdirSync(dirname(path), { recursive: true });
+    atomicWrite(path, text);
+  }
+  return folder;
+}
+
 const SKILL_BINDINGS_FILE = "skill-bindings.json";
 
 export function readAttemptSkillBindings(slug, attemptId) {

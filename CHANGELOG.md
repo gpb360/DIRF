@@ -133,6 +133,12 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   for the fixer command in that case.
 
 ### Changed
+- **Smaller attempts** — attempts of one project link one saved copy of the
+  policy under `shared/policy/<digest>/`. `dirf build` and `dirf plan` no longer
+  write `instructions.html` or `kickoff.md`. Run `dirf render <attempt> --open`
+  for the web view and `dirf render <attempt> --kickoff` for the startup prompt.
+  Attempts that already have those files keep them, refreshed. Ten sample tasks
+  take 56% less space.
 - **Policy topics** — the workflow policy is now a core of about 8 KB plus
   topics in `policy/`: pull requests, writing, delegation, findings, models,
   interface, planning, and compaction. `policy.md` says when to read each one,

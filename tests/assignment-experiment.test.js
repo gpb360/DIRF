@@ -27,7 +27,7 @@ test("the offline experiment compares complete generated assignments and retains
     assert.equal(entry.benefit_pass, true);
     assert.ok(entry.original.includes("## Definition of Done"));
     assert.ok(entry.original.includes("## Policy"));
-    assert.ok(entry.generated_files_bytes > entry.baseline_bytes, "linked policy, kickoff and detail files count towards the complete generated pack");
+    assert.ok(entry.generated_files_bytes > entry.baseline_bytes, "linked policy and detail files count towards the complete generated pack");
     assert.equal(entry.candidate_files_bytes, entry.generated_files_bytes - entry.saved_bytes);
     assert.match(entry.baseline_sha256, /^[a-f0-9]{64}$/);
     assert.match(entry.candidate_sha256, /^[a-f0-9]{64}$/);

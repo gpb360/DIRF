@@ -48,6 +48,8 @@ test("Grill Me builds, renders, resumes, and respects its decision and soft gate
   assert.equal(workflow.model_advice.live_monitoring, false);
   assert.equal(workflow.model_advice.pricing_lookup, false);
 
+  assert.equal(existsSync(join(attemptFolder, "instructions.html")), false, "the web view is made on demand");
+  run(["render", built.attempt.id, "--path", target], env, target);
   for (const relative of [
     "README.md",
     "instructions.html",

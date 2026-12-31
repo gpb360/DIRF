@@ -1,0 +1,86 @@
+// Attempts share one copy of the policy, and the web view and the kickoff
+// prompt are made on demand.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { TIMEOUT, run } from "./helpers/cli-grill-e2e-harness.js";
+import { policyFiles } from "../src/policy.js";
+
+function project() {
+  const home = mkdtempSync(join(tmpdir(), "dirf-store-once-home-"));
+  const target = mkdtempSync(join(tmpdir(), "dirf-store-once-target-"));
+  const env = { DIRF_HOME: home, HOME: home, USERPROFILE: home, DIRF_NO_UNFINISHED_NOTICE: "1" };
+  execFileSync("git", ["init", "-q"], { cwd: target, timeout: TIMEOUT });
+  run(["setup", target], env, target);
+  const build = (name, task) => {
+    const built = JSON.parse(run(["build", name, task, "--path", target, "--json"], env, target));
+    return { id: built.attempt.id, folder: dirname(built.workflow) };
+  };
+  return { env, target, build };
+}
+
+const policyPath = (folder) => {
+  const readme = readFileSync(join(folder, "README.md"), "utf8");
+  const link = /Read \[policy\.md\]\(([^)]+)\) before editing/.exec(readme);
+  assert.ok(link, "the README links the policy");
+  assert.ok(!link[1].includes("\\"), "the link uses forward slashes");
+  return resolve(folder, link[1]);
+};
+
+test("attempts of one project link the same saved policy", () => {
+  const { build } = project();
+  const first = build("one", "fix the login bug");
+  const second = build("two", "review this pull request");
+  const policy = policyPath(first.folder);
+  assert.equal(policyPath(second.folder), policy);
+  assert.equal(readdirSync(dirname(dirname(policy))).length, 1);
+  for (const [name, text] of Object.entries(policyFiles())) {
+    assert.equal(readFileSync(join(dirname(policy), name), "utf8"), text, name);
+  }
+  for (const { folder } of [first, second]) {
+    for (const name of ["policy.md", "policy", "kickoff.md", "instructions.html"]) {
+      assert.equal(existsSync(join(folder, name)), false, name);
+    }
+  }
+  const readme = readFileSync(join(second.folder, "README.md"), "utf8");
+  const topic = /\[policy\/pull-requests\.md\]\(([^)]+)\)/.exec(readme);
+  assert.ok(existsSync(resolve(second.folder, topic[1])));
+});
+
+test("a policy changed by hand is restored, and an older version stays", () => {
+  const { env, target, build } = project();
+  const { id, folder } = build("one", "fix the login bug");
+  const policy = policyPath(folder);
+  const older = join(dirname(dirname(policy)), "0000000000000000");
+  mkdirSync(older);
+  writeFileSync(join(older, "policy.md"), "# Older policy\n");
+  writeFileSync(policy, "# Edited\n");
+  run(["resume", id, "--path", target, "--json"], env, target);
+  assert.equal(readFileSync(policy, "utf8"), policyFiles()["policy.md"]);
+  assert.equal(readFileSync(join(older, "policy.md"), "utf8"), "# Older policy\n");
+});
+
+test("an attempt saved by an earlier version still resumes", () => {
+  const { env, target, build } = project();
+  const { id, folder } = build("old", "fix the login bug");
+  writeFileSync(join(folder, "policy.md"), "# Old copy\n");
+  writeFileSync(join(folder, "kickoff.md"), "old prompt\n");
+  writeFileSync(join(folder, "instructions.html"), "old view");
+  run(["resume", id, "--path", target, "--json"], env, target);
+  assert.equal(existsSync(join(folder, "policy.md")), false);
+  assert.ok(existsSync(policyPath(folder)));
+  // Files that the attempt already had stay, with current content.
+  assert.match(readFileSync(join(folder, "kickoff.md"), "utf8"), /^You are executing the "old" DIRF workflow/);
+  assert.match(readFileSync(join(folder, "instructions.html"), "utf8"), /^<!doctype html>/);
+});
+
+test("the kickoff prompt prints without writing files", () => {
+  const { env, target, build } = project();
+  const { id, folder } = build("one", "fix the login bug");
+  const before = readdirSync(folder).sort();
+  assert.match(run(["render", id, "--path", target, "--kickoff"], env, target), /^You are executing the "one" DIRF workflow/);
+  assert.deepEqual(readdirSync(folder).sort(), before);
+});
