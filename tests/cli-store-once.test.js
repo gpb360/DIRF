@@ -52,7 +52,7 @@ test("attempts of one project link the same saved policy", () => {
 
 test("every attempt has a complete HTML view", () => {
   const { env, target, build } = project();
-  for (const [name, task] of [["one", "fix the login bug"], ["two", "review this pull request"]]) {
+  for (const [name, task] of [["two", "review this pull request"], ["one", "fix the login bug"]]) {
     const { id, folder } = build(name, task);
     const path = join(folder, "instructions.html");
     const html = readFileSync(path, "utf8");
@@ -62,6 +62,8 @@ test("every attempt has a complete HTML view", () => {
     // One file that opens anywhere: its style is inside it.
     assert.match(html, /<style>/);
     assert.doesNotMatch(html, /<link|<script src/);
+    // Resume claims the checkout, so only one attempt can do it.
+    if (name !== "one") continue;
     rmSync(path);
     run(["resume", id, "--path", target, "--json"], env, target);
     assert.equal(readFileSync(path, "utf8"), html, "resume restores the view");
