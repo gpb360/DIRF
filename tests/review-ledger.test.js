@@ -156,8 +156,9 @@ test("the review scripts stay inside their skill folder", () => {
 });
 
 test("agent instructions state the same loop limit as the code", () => {
-  const policy = readFileSync(new URL("../policies/workflow-policy.md", import.meta.url), "utf8");
-  assert.match(policy, new RegExp(`loop after ${MAX_LOOP_ROUNDS} rounds`));
+  const core = readFileSync(new URL("../policies/workflow-policy.md", import.meta.url), "utf8");
+  assert.match(core, new RegExp(`loop after ${MAX_LOOP_ROUNDS} rounds`));
+  const policy = readFileSync(new URL("../policies/topics/pull-requests.md", import.meta.url), "utf8");
   assert.match(policy, /reconsider_approach/);
   assert.match(policy, /new agent/);
   assert.match(policy, /stop_for_person/);

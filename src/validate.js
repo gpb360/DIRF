@@ -6,6 +6,7 @@ import { reconcile, validateAgentContracts, validateWorkflowGates } from "./flow
 import { loadPlaybookFolders, resolveGraph } from "./folders.js";
 import { SKILL_STATUS, SNAPSHOT_SKILL_STATUSES, bundledSkills, lintSkillMetadata, missingSkillFiles, skillIsIncomplete } from "./skills.js";
 import { ISSUE_POLICY_SCHEMA_VERSION } from "./issue-governance.js";
+import { policyTopics } from "./policy.js";
 import { validatePublicationBoundary } from "./publication-boundary.js";
 import { requiredModelCapabilities } from "./model-advice.js";
 
@@ -410,6 +411,9 @@ export function main() {
   }
 
   if (!existsSync(POLICY)) errors.push("policies/workflow-policy.md missing");
+  try {
+    if (!policyTopics().length) errors.push("policies/topics missing");
+  } catch (error) { errors.push(error.message); }
   errors.push(...validatePublicationBoundary(ROOT));
 
   if (errors.length) {

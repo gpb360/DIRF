@@ -1,7 +1,7 @@
 // Renderer tests via node:test. Run: npm run test:renderer
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveGraph } from "../src/folders.js";
@@ -128,7 +128,9 @@ test("buildInstructions writes router + per-agent detail", () => {
   assert.ok(names.includes("policy.md"));
   const readme = readFileSync(join(outDir, "README.md"), "utf-8");
   const agentDetail = readFileSync(join(outDir, "agents", "frontend-developer.md"), "utf-8");
-  const policy = readFileSync(join(outDir, "policy.md"), "utf-8");
+  // Each rule must be in the core policy or in a topic file beside it.
+  const policy = [join(outDir, "policy.md"), ...readdirSync(join(outDir, "policy")).map((file) => join(outDir, "policy", file))]
+    .map((path) => readFileSync(path, "utf-8")).join("\n");
   assert.ok(readme.includes("review a pull request"));
   assert.ok(readme.includes("persisted-only"));
   assert.ok(readme.includes("## Next step"));

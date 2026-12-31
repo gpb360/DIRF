@@ -54,7 +54,9 @@ node --test                    # run the suite
 - `agents/` — bundled default agent definitions, used only as fallbacks when the
   host has no matching installed agent (`discoverAgents` in `src/skills.js` casts
   roles installed-first).
-- `policies/workflow-policy.md` — embedded in every generated instruction set.
+- `policies/workflow-policy.md` — the core policy, embedded in every generated
+  instruction set. `policies/topics/` holds the rules that load on demand; each
+  file states its trigger on a `Read when:` line (`src/policy.js`).
 - `~/.dirf/projects/<slug>/` — the central store (per-user, not committed):
   `config.json`, `HANDOFF.md`, `attempts/<id>/`.
 
