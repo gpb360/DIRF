@@ -34,13 +34,16 @@ export function policyText(corePath = POLICY, topics = policyTopics()) {
 // Topics that the routed task is certain or likely to need, named in the
 // attempt README so the agent reads them at the start. A false match costs one
 // short file. A miss still reaches the agent through the index.
+const UI_PLAYBOOKS = new Set(["ui-ux-review", "impeccable-polish", "visual-conformance", "landing-page"]);
 const NEEDS = {
-  "pull-requests": ({ playbooks, task }) =>
-    playbooks.some((name) => /^pr-|review/.test(name)) || /\b(?:prs?|pull[- ]requests?|merg(?:e|es|ed|ing))\b/.test(task),
+  // "Full stop" and "full send" work ends in a pull request that nobody asked
+  // for by name.
+  "pull-requests": ({ playbooks, task }) => playbooks.some((name) => /^pr-/.test(name)) ||
+    /\b(?:prs?|pull[- ]requests?|merg(?:e|es|ed|ing)|full (?:stop|send)|(?:nobody|no one|no-one)(?: is|'s)? watch(?:es|ing)|unattended)\b/.test(task),
   writing: ({ playbooks, capabilities }) => playbooks.includes("documentation") ||
     capabilities.some((name) => /prose|plain-language|controlled language|copywriting/.test(name)),
-  models: ({ task }) => /\b(?:ai|llms?|models?|providers?|tts|embeddings?)\b/.test(task),
-  interface: ({ branches }) => branches.includes("ui"),
+  models: ({ task }) => /\b(?:ai|llms?|models?|providers?|tts|embeddings?|openai|anthropic|claude|gemini|mistral|llama|grok|gpt(?:-[\w.]+)?)\b/.test(task),
+  interface: ({ playbooks, branches }) => branches.includes("ui") || playbooks.some((name) => UI_PLAYBOOKS.has(name)),
   planning: ({ branches }) => branches.includes("multi-session"),
 };
 

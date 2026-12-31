@@ -352,7 +352,7 @@ export function buildInstructions(workflow, outDir, skillBindings = []) {
     "For a copyable startup prompt, open [kickoff.md](kickoff.md). It repeats this workflow for hosts without file access; do not load both by default.",
     "",
     "## Context reserve",
-    `Keep ${workflow.context_reserve_percent ?? 5}% of the model context available for handoff. When the host reports that reserve or less, update HANDOFF.md with completed work, decisions, changed files, validation, blockers, and the exact next action, then stop. If the host does not expose context usage, update HANDOFF.md after every completed phase.`,
+    `Keep ${workflow.context_reserve_percent ?? 5}% of the model context available for handoff. When the host reports that reserve or less, update HANDOFF.md with the objective, current phase, completed work, decisions, changed files, validation, blockers, and the exact next action, then stop. If the host does not expose context usage, update HANDOFF.md after every completed phase.`,
   ];
   lines.push("", "## Keep the work minimal", "", MINIMAL_EXECUTION_RULES.map((rule) => `- ${rule}`).join("\n"));
   writeFileSync(join(outDir, "kickoff.md"), kickoffPrompt(workflow) + "\n", "utf8");

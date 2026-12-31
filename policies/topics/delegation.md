@@ -15,4 +15,3 @@ Read when: you start or act as a child agent, or plan parallel work
 - Use expensive/frontier reasoning only for unclear architecture, repeated failures, or high-risk root cause work.
 - Split parallel agents only when scopes are disjoint and file/module ownership is explicit.
 - Do not spawn agents only to look busy.
-- Define verification gates before merge or release.

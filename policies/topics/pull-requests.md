@@ -33,8 +33,6 @@ Read when: you review, open, update, comment on, or merge a pull request, or rep
 - Keep grades, confidence scores, P-codes, and the detailed findings ledger in
   the review artifact. Show or link that detail when it helps, or when the user
   asks for it; do not make the user decode it in every status update.
-- Separate code pushed, PR text posted, checks completed, and review completed.
-  Never present one as proof of another.
 - Include the PR number and current head when they matter. Link the published PR
   update when the user expects to see it on GitHub.
 - End a pull request description with the model and harness that made the
@@ -43,8 +41,5 @@ Read when: you review, open, update, comment on, or merge a pull request, or rep
   and a reader must know which one wrote what. Use the name the harness
   reports, and never guess a model. The `pr-communication` skill
   has the exact format.
-- Add no tool advertising or badge. Leave commit messages and code without
-  attribution unless the project asks for it. Project instructions that forbid
-  attribution win.
 - Pull requests created during the workflow carry a description: what
   changed, why, and how it was verified — never a title-only PR.

@@ -32,12 +32,20 @@ test("every policy section stays in the core or in exactly one topic", () => {
   }
 });
 
+test("no rule disappears without a decision", () => {
+  const count = (text) => (text.match(/^- /gm) || []).length;
+  const total = [readFileSync(POLICY, "utf8"), ...policyTopics().map(({ text }) => text)].reduce((sum, text) => sum + count(text), 0);
+  // Change this number only when you add or remove a policy rule on purpose.
+  assert.equal(total, 128);
+});
+
 test("rules that apply to any task stay in the core", () => {
   const core = readFileSync(POLICY, "utf8").replace(/\s+/g, " ");
   for (const rule of [
     /Only the orchestrator starts agents/, /`Complete` requires a review of the current commit/,
     /"full stop" or "full send"/, /never merge it/, /they do not grant their own execution authority/,
-    /mark the claim unverified/, /Never put side observations in HANDOFF\.md/, /loop after 5 rounds/,
+    /mark the claim unverified/, /checks completed, and review completed/, /Leave commit messages and code without attribution/,
+    /Define verification gates before merge or release/, /More rules, such as the Review Ladder, are in topic files/, /Never put side observations in HANDOFF\.md/, /loop after 5 rounds/,
   ]) assert.match(core, rule);
 });
 
@@ -49,7 +57,7 @@ test("rules that the policy leaves to the attempt README are in that README", ()
     /DIRF state is canonical and central/, /do not fall back to another drive or the operating-system temp directory/,
     /Use a skill when its step needs it; skip it otherwise/, /every user checkpoint, is required/,
     /Name each skill you used in the handoff/, /model context available for handoff/,
-    /update HANDOFF\.md after every completed phase/,
+    /update HANDOFF\.md after every completed phase/, /the objective, current phase, completed work/,
   ]) assert.match(readme, rule);
 });
 
@@ -80,7 +88,12 @@ test("the attempt README asks for the topics that the task needs", () => {
     [workflow({ playbook: "pr-review", task: "review it" }), ["pull-requests"]],
     [workflow({ task: "fix the bug, then open a pull request" }), ["pull-requests"]],
     [workflow({ continuation: { playbook: "pr-review" } }), ["pull-requests"]],
+    [workflow({ task: "fix the login bug, full stop" }), ["pull-requests"]],
+    [workflow({ task: "fix the login bug, nobody is watching" }), ["pull-requests"]],
     [workflow({ task: "add a TTS provider" }), ["models"]],
+    [workflow({ task: "switch from OpenAI to Anthropic" }), ["models"]],
+    [workflow({ task: "check contrast", playbook: "ui-ux-review" }), ["interface"]],
+    [workflow({ task: "check auth", playbook: "security-review" }), []],
     [workflow({ skill_flow: flow(["ui"]) }), ["interface"]],
     [workflow({ skill_flow: flow(["multi-session"]) }), ["planning"]],
     [workflow({ skill_flow: flow([], "prose editing") }), ["writing"]],
@@ -102,9 +115,9 @@ test("the policy hash changes when a topic changes", () => {
   assert.notEqual(policyHash(), policyHash(POLICY, changed));
 });
 
-test("an ordinary task starts below 16 KB", () => {
+test("policy.md stays small for an ordinary task", () => {
   const outDir = mkdtempSync(join(tmpdir(), "dirf-policy-size-"));
   buildInstructions(workflow(), outDir);
   const size = Buffer.byteLength(readFileSync(join(outDir, "policy.md")));
-  assert.ok(size < 9_200, `policy.md is ${size} bytes`);
+  assert.ok(size < 10_500, `policy.md is ${size} bytes`);
 });

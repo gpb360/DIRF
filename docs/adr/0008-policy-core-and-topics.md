@@ -15,5 +15,8 @@ optional skills, and the context reserve) are no longer repeated in the policy.
 
 A missed rule is worse than a larger prompt. Three rules therefore stay in the
 core although their details moved: who may start agents, what `Complete` means,
-and what "full stop" means. `tests/policy.test.js` checks that every section
-has exactly one home and that each topic is indexed with its trigger.
+and what "full stop" means. The rules on commit attribution and on reporting
+pushed, checked, and reviewed work stay too, since they also apply without a
+pull request. `tests/policy.test.js` checks
+that every section has exactly one home, that no rule disappears unnoticed, and
+that each topic is indexed with its trigger.
