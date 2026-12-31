@@ -20,7 +20,7 @@ import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node
 import { collectSources, mutationDigest, runEvidenceMutation } from "./evidence-mutate.js";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
 import { homedir } from "node:os";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
@@ -48,6 +48,7 @@ import {
   verifyEvidenceLedger,
 } from "./governance.js";
 import { DEFAULT_ISSUE_POLICY } from "./issue-governance.js";
+import { openFile } from "./open-file.js";
 import { policyFiles, policyHash } from "./policy.js";
 import { buildModelAdvice, normalizeModelCatalog } from "./model-advice.js";
 import { checkoutRoot as skillCheckoutRoot, materializeSkills, removeMaterializedSkills } from "./skill-materialize.js";
@@ -429,15 +430,7 @@ function renderPlan(planPath, target, { open = false, quiet = false } = {}) {
   const htmlPath = join(outDir, "instructions.html");
   writeFileSync(htmlPath, buildHtml(plan, bindings), "utf-8");
   if (!quiet) console.log(`Spec kit rendered: ${htmlPath}`);
-  if (open) openBrowserAt(htmlPath);
-}
-
-function openBrowserAt(filePath) {
-  // Zero-dep cross-platform open. Uses the platform's native handler.
-  const url = `file://${filePath.replace(/\\/g, "/")}`;
-  const cmd = process.platform === "win32" ? "start" : process.platform === "darwin" ? "open" : "xdg-open";
-  spawn(cmd, [url], { detached: true, stdio: "ignore" }).unref();
-  console.log(`Opened: ${url}`);
+  if (open) openFile(htmlPath, quiet ? { log: () => {} } : {});
 }
 
 // Starting new work first shows what is still open, so unfinished attempts
