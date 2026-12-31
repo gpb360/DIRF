@@ -1,0 +1,58 @@
+# One-off proof for fix/open-windows. This branch is never merged.
+name: Windows check (one-off)
+on:
+  push:
+    branches: [check/windows-open-once]
+permissions:
+  contents: read
+jobs:
+  open:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env: { DIRF_NO_UNFINISHED_NOTICE: "1" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version: '22' }
+      - name: Before the fix
+        shell: pwsh
+        run: |
+          git config --get core.autocrlf
+          git worktree add -q ..\before a47452a23c26bc0c29e4ac6cdb4a3a38b6f5d0e5
+          $env:DIRF_HOME = "$env:RUNNER_TEMP\before-store"
+          $t = "$env:RUNNER_TEMP\before-target"; git init -q $t
+          node ..\before\src\cli.js setup $t
+          node ..\before\src\cli.js build demo "fix the login bug" --path $t --open
+          echo "exit code before the fix: $LASTEXITCODE"
+          $global:LASTEXITCODE = 0
+      - name: After the fix
+        shell: pwsh
+        run: |
+          $env:DIRF_HOME = "$env:RUNNER_TEMP\store & 100% #1"
+          $t = "$env:RUNNER_TEMP\target"; git init -q $t
+          node src\cli.js setup $t
+          node src\cli.js build demo "fix the login bug" --path $t --open
+          if ($LASTEXITCODE -ne 0) { throw "build failed: $LASTEXITCODE" }
+          $hit = $null
+          foreach ($i in 1..40) {
+            $hit = Get-CimInstance Win32_Process | Where-Object { $_.Name -notin 'node.exe','pwsh.exe','rundll32.exe' -and $_.CommandLine -like '*instructions.html*' }
+            if ($hit) { break }; Start-Sleep -Milliseconds 500
+          }
+          $hit | Select-Object -First 3 Name, CommandLine | Format-List
+          Get-Process | Where-Object MainWindowTitle | Select-Object Name, MainWindowTitle | Format-Table -AutoSize
+          if (-not $hit) { throw "no program opened the page" }
+      - run: node --test tests/open-file.test.js
+  suite:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { shard: [1, 2, 3, 4], ref: [fix, before-139] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - if: matrix.ref == 'before-139'
+        run: git checkout -q 10f6bc3
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with: { node-version: '22' }
+      - run: npm ci --ignore-scripts
+      - run: node --test --test-shard=${{ matrix.shard }}/4
