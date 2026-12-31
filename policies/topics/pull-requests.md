@@ -36,10 +36,7 @@ Read when: you review, open, update, comment on, or merge a pull request, or rep
 - Include the PR number and current head when they matter. Link the published PR
   update when the user expects to see it on GitHub.
 - End a pull request description with the model and harness that made the
-  change. Start each comment an agent posts for the user with a note that
-  names the model and harness. Several agents can work on one pull request,
-  and a reader must know which one wrote what. Use the name the harness
-  reports, and never guess a model. The `pr-communication` skill
-  has the exact format.
+  change. Several agents can work on one pull request, and a reader must know
+  which one wrote what. The `pr-communication` skill has the exact format.
 - Pull requests created during the workflow carry a description: what
   changed, why, and how it was verified — never a title-only PR.

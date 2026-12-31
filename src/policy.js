@@ -39,10 +39,10 @@ const NEEDS = {
   // "Full stop" and "full send" work ends in a pull request that nobody asked
   // for by name.
   "pull-requests": ({ playbooks, task }) => playbooks.some((name) => /^pr-/.test(name)) ||
-    /\b(?:prs?|pull[- ]requests?|merg(?:e|es|ed|ing)|full (?:stop|send)|(?:nobody|no one|no-one)(?: is|'s)? watch(?:es|ing)|unattended)\b/.test(task),
+    /\b(?:prs?|pull[- ]requests?|merg(?:e|es|ed|ing)|full (?:stop|send)|(?:nobody|no one|no-one)(?: is|['’]s| will be)? watch(?:es|ing)|(?:i am|i['’]m|we are|we['’]re) not watching|unattended)\b/.test(task),
   writing: ({ playbooks, capabilities }) => playbooks.includes("documentation") ||
     capabilities.some((name) => /prose|plain-language|controlled language|copywriting/.test(name)),
-  models: ({ task }) => /\b(?:ai|llms?|models?|providers?|tts|embeddings?|openai|anthropic|claude|gemini|mistral|llama|grok|gpt(?:-[\w.]+)?)\b/.test(task),
+  models: ({ task }) => /\b(?:ai|llms?|models?|providers?|tts|embeddings?|openai|anthropic|claude|opus|sonnet|haiku|gemini|mistral|llama|grok|gpt(?:-[\w.]+)?)\b/.test(task),
   interface: ({ playbooks, branches }) => branches.includes("ui") || playbooks.some((name) => UI_PLAYBOOKS.has(name)),
   planning: ({ branches }) => branches.includes("multi-session"),
 };

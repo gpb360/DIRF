@@ -68,6 +68,9 @@ repository, `policy/` beside this file in an attempt.
 - Add no tool advertising or badge. Leave commit messages and code without
   attribution unless the project asks for it. Project instructions that forbid
   attribution win.
+- Start each comment an agent posts for the user, on an issue or a pull
+  request, with a note that names the model and harness. Use the name the
+  harness reports, and never guess a model.
 - When the user says "full stop" or "full send", or says that nobody watches
   the thread, the user is absent. Whatever playbook the task routed to, also
   apply DIRF's bundled `unattended-delivery` skill and the skills it names.

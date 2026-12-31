@@ -36,7 +36,7 @@ test("no rule disappears without a decision", () => {
   const count = (text) => (text.match(/^- /gm) || []).length;
   const total = [readFileSync(POLICY, "utf8"), ...policyTopics().map(({ text }) => text)].reduce((sum, text) => sum + count(text), 0);
   // Change this number only when you add or remove a policy rule on purpose.
-  assert.equal(total, 128);
+  assert.equal(total, 129);
 });
 
 test("rules that apply to any task stay in the core", () => {
@@ -44,7 +44,7 @@ test("rules that apply to any task stay in the core", () => {
   for (const rule of [
     /Only the orchestrator starts agents/, /`Complete` requires a review of the current commit/,
     /"full stop" or "full send"/, /never merge it/, /they do not grant their own execution authority/,
-    /mark the claim unverified/, /checks completed, and review completed/, /Leave commit messages and code without attribution/,
+    /mark the claim unverified/, /checks completed, and review completed/, /Leave commit messages and code without attribution/, /Start each comment an agent posts for the user, on an issue/,
     /Define verification gates before merge or release/, /More rules, such as the Review Ladder, are in topic files/, /Never put side observations in HANDOFF\.md/, /loop after 5 rounds/,
   ]) assert.match(core, rule);
 });
@@ -89,7 +89,8 @@ test("the attempt README asks for the topics that the task needs", () => {
     [workflow({ task: "fix the bug, then open a pull request" }), ["pull-requests"]],
     [workflow({ continuation: { playbook: "pr-review" } }), ["pull-requests"]],
     [workflow({ task: "fix the login bug, full stop" }), ["pull-requests"]],
-    [workflow({ task: "fix the login bug, nobody is watching" }), ["pull-requests"]],
+    ...["nobody is watching", "nobody’s watching", "no one will be watching", "I am not watching", "I'm not watching"]
+      .map((words) => [workflow({ task: `fix the login bug, ${words}` }), ["pull-requests"]]),
     [workflow({ task: "add a TTS provider" }), ["models"]],
     [workflow({ task: "switch from OpenAI to Anthropic" }), ["models"]],
     [workflow({ task: "check contrast", playbook: "ui-ux-review" }), ["interface"]],
