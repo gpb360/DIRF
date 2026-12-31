@@ -149,6 +149,14 @@ function explicitlyRequestsInterview(taskText, playbook) {
     .some((keyword) => /\b(?:grill|interview|question)\b/.test(keyword.replaceAll("-", " ")));
 }
 
+// People say "grill me with docs" as often as the skill's own name. Both mean
+// the stateful interview, so name it one way before any cue is matched;
+// otherwise the "grill me" inside the phrase selects the interview without docs.
+// A path ("grill me with docs/plan.md") is an input to the plain interview.
+export function canonicalInterviewRequest(task, replacement = "grill with docs") {
+  return String(task || "").replace(/\bgrill(?:\s+me)?\s+with\s+(?:the\s+)?docs\b(?![\\/])/gi, replacement);
+}
+
 export function affirmativeRoutingText(taskText) {
   return String(taskText || "").toLowerCase()
     .replace(NEGATED_ROUTING_CLAUSE, " ")
@@ -469,7 +477,7 @@ export function loadPlaybooks({ projectPlaybookDir } = {}) {
 
 export function recommend(task, facts, playbooks = loadPlaybooks(), stack = null) {
   // Pick the best playbook for a task. Returns a recommendation object.
-  const taskText = (task || "").toLowerCase();
+  const taskText = canonicalInterviewRequest(task).toLowerCase();
   const routingTaskText = affirmativeRoutingText(taskText);
   const readOnly = requestsReadOnlyAudit(taskText);
   if (readOnly && !Object.values(playbooks).some((pb) => pb.workflow?.execution_mode === "read_only")) {

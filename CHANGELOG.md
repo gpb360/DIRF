@@ -172,6 +172,19 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   fails, no reviewer starts; the check output goes to the commit's author.
 
 ### Fixed
+- **Grill With Docs starts every time** — DIRF reads skill dependencies
+  written as a direct Skill tool call (`Call the Skill tool twice, for
+  "grilling" and "domain-modeling"`), as current releases of Matt Pocock's
+  skills do, not only as backticked commands. When no description names the
+  capability, the engine is the one reference that declares no capability of
+  its own; two such references still stop with a gap. With no skills installed,
+  the request keeps its checkpoint and its documentation step from the bundled
+  skills, or stops when a profile excludes one of them. "Grill me with docs"
+  now selects it too. "Do not implement" no longer removes the skills that a
+  skill named `implement` refers to.
+- **Credit** — LICENSE and README credit Matt Pocock for the skills that
+  `grill-with-docs`, `domain-modeling`, `code-review`, `handoff`, `research`,
+  `to-spec`, `to-tickets`, and `wait-what` adapt.
 - **Partial reviews in `dirf review loop`** — a review with no blocking finding
   qualifies only when it is a full review with complete evidence. When no review
   of the three has a blocking finding but fewer than two qualify, the loop stops

@@ -260,14 +260,23 @@ test("explicit Grill Me and one-question interview requests route to improve-pla
 });
 
 test("Grill With Docs adds a documentation owner after the accepted decision", () => {
-  const result = recommend("grill with docs before implementation");
-  assert.ok(result.agents.includes("documentation-engineer"));
-  assert.ok(result.workflow.phases.indexOf("record accepted domain language and durable decisions") >
-    result.workflow.phases.indexOf("confirm shared understanding"));
-  assert.deepEqual(result.workflow.agent_contracts["documentation-engineer"].phases, [
-    "record accepted domain language and durable decisions",
-  ]);
-  assert.match(result.workflow.agent_contracts["documentation-engineer"].verification, /accepted interview decision/);
+  for (const task of ["grill with docs before implementation", "grill me with docs before implementation", "Grill me with the docs before implementation"]) {
+    const result = recommend(task);
+    assert.ok(result.agents.includes("documentation-engineer"));
+    assert.ok(result.workflow.phases.indexOf("record accepted domain language and durable decisions") >
+      result.workflow.phases.indexOf("confirm shared understanding"));
+    assert.deepEqual(result.workflow.agent_contracts["documentation-engineer"].phases, [
+      "record accepted domain language and durable decisions",
+    ]);
+    assert.match(result.workflow.agent_contracts["documentation-engineer"].verification, /accepted interview decision/);
+  }
+});
+
+test("a docs path is an interview input, not a request for Grill With Docs", () => {
+  const plain = recommend("grill me with docs/plan.md as the input");
+  assert.equal(plain.playbook, "improve-plan");
+  assert.ok(!plain.agents.includes("documentation-engineer"));
+  assert.ok(recommend("grill me\nwith docs before implementation").agents.includes("documentation-engineer"));
 });
 
 test("an explicit interview checkpoint precedes a mixed review or build request", () => {
