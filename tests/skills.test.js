@@ -350,8 +350,11 @@ test("discover indexes direct Skill tool calls as references", () => {
   body("grill-with-docs", 'Call the Skill tool twice, for "grilling" and "domain-modeling".');
   body("implement", "Then call the Skill tool with `code-review` on the branch, and call the Skill tool with \"tdd\".");
   body("prose", 'Do not call the Skill tool with "never-run". Name "quoted-word" in the summary, and which skills to call the Skill tool for. A "plain" quote.');
+  const negations = ["Never call", "Don't call", "Do NOT call", "You cannot call", "You can't call", "Do not ever call", "never call"];
+  negations.forEach((words, index) => body(`negated-${index}`, `${words} the Skill tool with "never-run".`));
   const idx = skills.discover(root);
   assert.deepEqual(idx["grill-with-docs"].references, ["domain-modeling", "grilling"]);
+  negations.forEach((words, index) => assert.equal(idx[`negated-${index}`].references, undefined, words));
   assert.deepEqual(idx.implement.references, ["code-review", "tdd"]);
   assert.equal(idx.prose.references, undefined);
 });

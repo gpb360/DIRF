@@ -272,6 +272,13 @@ test("Grill With Docs adds a documentation owner after the accepted decision", (
   }
 });
 
+test("a docs path is an interview input, not a request for Grill With Docs", () => {
+  const plain = recommend("grill me with docs/plan.md as the input");
+  assert.equal(plain.playbook, "improve-plan");
+  assert.ok(!plain.agents.includes("documentation-engineer"));
+  assert.ok(recommend("grill me\nwith docs before implementation").agents.includes("documentation-engineer"));
+});
+
 test("an explicit interview checkpoint precedes a mixed review or build request", () => {
   for (const [task, continuation, continuationPhase] of [
     ["Review PR 47 and grill me about the risks first", "pr-review", "get the latest PR version"],

@@ -179,7 +179,9 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   capability, the engine is the one reference that declares no capability of
   its own; two such references still stop with a gap. With no skills installed,
   the request keeps its checkpoint and its documentation step from the bundled
-  skills. "Grill me with docs" now selects it too.
+  skills, or stops when a profile excludes one of them. "Grill me with docs"
+  now selects it too. "Do not implement" no longer removes the skills that a
+  skill named `implement` refers to.
 - **Credit** — LICENSE and README credit Matt Pocock for the skills that
   `grill-with-docs`, `domain-modeling`, `code-review`, `handoff`, `research`,
   `to-spec`, `to-tickets`, and `wait-what` adapt.

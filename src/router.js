@@ -152,8 +152,9 @@ function explicitlyRequestsInterview(taskText, playbook) {
 // People say "grill me with docs" as often as the skill's own name. Both mean
 // the stateful interview, so name it one way before any cue is matched;
 // otherwise the "grill me" inside the phrase selects the interview without docs.
-export function canonicalInterviewRequest(task) {
-  return String(task || "").replace(/\bgrill(?:ing)?(?:\s+me)?[- ]+with[- ]+(?:the\s+)?docs\b/gi, "grill with docs");
+// A path ("grill me with docs/plan.md") is an input to the plain interview.
+export function canonicalInterviewRequest(task, replacement = "grill with docs") {
+  return String(task || "").replace(/\bgrill(?:\s+me)?\s+with\s+(?:the\s+)?docs\b(?![\\/])/gi, replacement);
 }
 
 export function affirmativeRoutingText(taskText) {

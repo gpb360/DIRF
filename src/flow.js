@@ -432,14 +432,17 @@ function withRouterCapabilities(skillIndex) {
 // A named router's engine is normally the reference that claims the capability.
 // Skills rarely declare capabilities, and their prose changes between releases,
 // so also accept the one reference left once every other one declares some
-// different capability. Two undeclared references stay a gap: DIRF cannot
-// safely guess between them.
-function routerEngine(requirement, selection, context, referencedIndex) {
+// different capability, when it also shares a name word with the router
+// (grill-with-docs, grilling). Anything else stays a gap: DIRF cannot safely
+// guess.
+function routerEngine(requirement, selection, context, routerName, referencedIndex) {
   const engine = selectCapability(requirement, selection, context, referencedIndex, { byOverlap: true });
   if (engine) return engine;
   const undeclared = Object.entries(referencedIndex).filter(([, item]) => !declaredCapabilities(item).length);
   if (undeclared.length !== 1) return null;
   const [name, item] = undeclared[0];
+  const routerWords = words(routerName);
+  if (![...words(name)].some((word) => routerWords.has(word))) return null;
   return selectCapability(requirement, selection, context,
     { [name]: { ...item, capabilities: [requirement.capability] } });
 }
@@ -470,16 +473,25 @@ function fallbackRouterStep(requirement, [name, router]) {
   };
 }
 
-function fallbackRouterDependencies(requirement, [routerName, router], engineName, installed, fallbacks) {
+// Returns the dependency steps and the names that cannot be resolved. A
+// dependency whose capability the playbook already requires runs there instead.
+function fallbackRouterDependencies(requirement, requirements, [routerName, router], engineName, installed, fallbacks) {
   const usable = (item) => item && item.invocation !== "user" && !skillIsIncomplete(item);
-  return (router.uses || []).filter((name) => name !== engineName).flatMap((name) => {
+  const steps = [];
+  const missing = [];
+  for (const name of (router.uses || []).filter((unit) => unit !== engineName)) {
     // An installed copy stays authoritative over the kit's own.
     const local = usable(installed[name]);
     const dependency = local ? installed[name] : fallbacks[name];
-    if (!usable(dependency)) return [];
-    return [{
+    if (!usable(dependency)) {
+      missing.push(name);
+      continue;
+    }
+    const capability = declaredCapabilities(dependency)[0] || name;
+    if (requirements.some((other) => other !== requirement && other.capability === capability)) continue;
+    steps.push({
       stage: requirement.stage,
-      capability: declaredCapabilities(dependency)[0] || name,
+      capability,
       skill: name,
       type: dependency.type || "skill",
       reason: `Run the dependency declared by ${routerName}.`,
@@ -490,8 +502,9 @@ function fallbackRouterDependencies(requirement, [routerName, router], engineNam
       ...(dependency.disclosures?.length ? { disclosures: dependency.disclosures } : {}),
       selection_reason: `dependency declared by explicitly requested ${routerName}`,
       rejected_candidates: [],
-    }];
-  });
+    });
+  }
+  return { steps, missing };
 }
 
 function overlapMatches(name, item, capabilityWords, overlap) {
@@ -585,7 +598,10 @@ function withoutNegatedSkills(task, skillIndex, precomputed = {}) {
     }
   }
   for (const [name, item] of humanRouters) {
-    if (!blockedRouters.has(name)) continue;
+    // Only a router that claims a capability owns its engine. A skill named
+    // after an ordinary verb ("do not implement") must not take shared skills
+    // such as code-review out of the task.
+    if (!blockedRouters.has(name) || !declaredCapabilities(item).length) continue;
     for (const reference of item.references || []) {
       if (!preservedReferences.has(reference)) blocked.add(reference);
     }
@@ -599,6 +615,10 @@ function withoutNegatedSkills(task, skillIndex, precomputed = {}) {
 }
 
 export function buildFlow(selection, context = {}, skillIndex = {}) {
+  // Refusing "grill me with docs" refuses both interviews it names, so the
+  // negation check sees both. "grill me" asked for elsewhere stays affirmed.
+  const negationTask = canonicalInterviewRequest(context.task, "grill me grill with docs");
+  const negation = { taskCue: normalizedCue(negationTask), affirmativeRouting: affirmativeRoutingText(negationTask) };
   context = { ...context, task: canonicalInterviewRequest(context.task) };
   const flow = selection?.skill_flow;
   if (!flow?.steps) throw new Error(`playbook ${selection?.playbook || "?"}: missing skill_flow`);
@@ -606,7 +626,6 @@ export function buildFlow(selection, context = {}, skillIndex = {}) {
   // suppressExplicitRequests: registry scans feed playbook *descriptions* in
   // as the task; description prose like "use X" is not a user request.
   const explicitRequests = context.suppressExplicitRequests !== true;
-  const taskCue = normalizedCue(context.task);
   const affirmativeTask = affirmativeRoutingText(context.task);
   const requestedTask = explicitRequests ? affirmativeSkillRequests(affirmativeTask, Object.keys(skillIndex)) : "";
   const namedRequests = explicitRequests ? namedSkillRequests(requestedTask, Object.keys(skillIndex)) : new Map();
@@ -619,7 +638,7 @@ export function buildFlow(selection, context = {}, skillIndex = {}) {
   const unbound = [];
   const scoped = scopedSkillIndex(skillIndex, context.allowedSkills);
   const installed = withRouterCapabilities(
-    withoutNegatedSkills(context.task, scoped, { taskCue, affirmativeRouting: affirmativeTask }));
+    withoutNegatedSkills(negationTask, scoped, negation));
   const explicitlyIncomplete = Object.entries(installed)
     .filter(([name, item]) => skillIsIncomplete(item) && namedRequests.has(name))
     .sort(([a], [b]) => a.localeCompare(b));
@@ -702,7 +721,7 @@ export function buildFlow(selection, context = {}, skillIndex = {}) {
         continue;
       }
       const referencedIndex = Object.fromEntries(references.map((name) => [name, installed[name]]));
-      const engine = routerEngine(requirement, selection, context, referencedIndex);
+      const engine = routerEngine(requirement, selection, context, routerName, referencedIndex);
       if (engine) {
         steps.push({
           ...engine,
@@ -741,8 +760,8 @@ export function buildFlow(selection, context = {}, skillIndex = {}) {
       }
       continue;
     }
-    const getFallbacks = () => (bundled ??= withoutNegatedSkills(context.task,
-      scopedSkillIndex(getBundled(), context.allowedSkills), { taskCue, affirmativeRouting: affirmativeTask }));
+    const getFallbacks = () => (bundled ??= withoutNegatedSkills(negationTask,
+      scopedSkillIndex(getBundled(), context.allowedSkills), negation));
     const selected = selectCapability(requirement, selection, context, installed);
     const fallback = selected ? null : selectCapability(requirement, selection, context, getFallbacks());
     // The user named a router that only the kit provides. Keep its checkpoint
@@ -776,7 +795,19 @@ export function buildFlow(selection, context = {}, skillIndex = {}) {
       });
     }
     if (fallbackRouter) {
-      steps.push(...fallbackRouterDependencies(requirement, fallbackRouter, engine.skill, installed, getFallbacks()));
+      const dependencies = fallbackRouterDependencies(
+        requirement, requirements, fallbackRouter, engine.skill, installed, getFallbacks());
+      steps.push(...dependencies.steps);
+      if (dependencies.missing.length) gaps.push({
+        stage: requirement.stage,
+        capability: requirement.capability,
+        code: "invalid_router_reference",
+        blocking: true,
+        question: `${fallbackRouter[0]} needs ${dependencies.missing.join(", ")}, which this task or its capability profile excludes. Allow it, or ask for a plain interview instead.`,
+        reason: requirement.reason,
+        requires_approval: true,
+        trusted_candidates: [],
+      });
     }
   }
 

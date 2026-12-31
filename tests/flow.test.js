@@ -546,6 +546,72 @@ test("Grill With Docs keeps its documentation step when only the bundled skills 
   }
 });
 
+test("router elimination refuses an engine unrelated to the router", () => {
+  const selection = {
+    playbook: "improve-plan", agents: [],
+    skill_flow: { label: "decide", steps: [{ stage: "decide", capability: "plan interview", reason: "Resolve decisions" }] },
+  };
+  const flow = buildFlow(selection, { task: "grill with docs before implementation" }, {
+    "grill-with-docs": { path: "/g", invocation: "user", capabilities: ["plan interview"], references: ["commit-changes", "domain-modeling"] },
+    "commit-changes": { path: "/c", invocation: "model", description: "Commit and push all changes" },
+    "domain-modeling": { path: "/d", invocation: "model", capabilities: ["domain modeling"], description: "d" },
+  });
+  assert.equal(flow.gaps[0].code, "invalid_router_reference");
+  assert.ok(!flow.steps.some(({ skill }) => skill === "commit-changes"));
+});
+
+test("negating an ordinary verb never removes the references of a router with that name", () => {
+  const selection = {
+    playbook: "pr-review", agents: [],
+    skill_flow: { label: "review", steps: [{ stage: "review", capability: "code review", reason: "Review" }] },
+  };
+  const flow = buildFlow(selection, { task: "Review this pull request; do not implement anything" }, {
+    implement: { path: "/i", invocation: "user", description: "Build a ticket", references: ["code-review"] },
+    "code-review": { path: "/r", invocation: "model", capabilities: ["code review"], description: "Review changes" },
+  });
+  assert.deepEqual(flow.steps.map(({ skill, status }) => [skill, status]), [["code-review", "installed"]]);
+});
+
+test("a bundled router stops when one of its dependencies is excluded", () => {
+  const selection = {
+    playbook: "improve-plan", agents: [],
+    skill_flow: { label: "decide", steps: [{ stage: "decide", capability: "plan interview", reason: "Resolve decisions" }] },
+  };
+  const flow = buildFlow(selection,
+    { task: "grill with docs on accounts", allowedSkills: ["grill-with-docs", "plan-interview"] }, {});
+  assert.equal(flow.gaps[0].code, "invalid_router_reference");
+  assert.equal(flow.gaps[0].blocking, true);
+  assert.match(flow.gaps[0].question, /domain-modeling/);
+});
+
+test("a bundled router does not repeat a dependency the playbook already runs", () => {
+  const selection = {
+    playbook: "large-feature", agents: [],
+    skill_flow: { label: "discover", steps: [
+      { stage: "discover", capability: "plan interview", reason: "Resolve decisions" },
+      { stage: "model", capability: "domain modeling", reason: "Record terms" },
+    ] },
+  };
+  const flow = buildFlow(selection, { task: "grill with docs on accounts" }, {});
+  assert.deepEqual(flow.steps.map(({ skill }) => skill), ["grill-with-docs", "plan-interview", "domain-modeling"]);
+  assert.equal(flow.steps[2].stage, "model");
+});
+
+test("negating Grill Me With Docs also excludes the installed plain interview router", () => {
+  const selection = {
+    playbook: "improve-plan", agents: [],
+    skill_flow: { label: "decide", steps: [{ stage: "decide", capability: "plan interview", reason: "Resolve decisions" }] },
+  };
+  const skills = {
+    "grill-me": { path: "/m", invocation: "user", capabilities: ["plan interview"], references: ["grilling"] },
+    grilling: { path: "/g", invocation: "model", description: "Grill the user about a decision" },
+  };
+  const negated = buildFlow(selection, { task: "Do not grill me with docs; build a landing page" }, skills);
+  assert.deepEqual(negated.steps.map(({ skill }) => skill), ["plan-interview"]);
+  const replaced = buildFlow(selection, { task: "Do not grill me with docs; grill me instead" }, skills);
+  assert.deepEqual(replaced.steps.map(({ skill }) => skill), ["grill-me", "grilling"]);
+});
+
 test("an explicit human router fails when any referenced model dependency is missing", () => {
   const selection = {
     playbook: "improve-plan", agents: [],

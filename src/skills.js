@@ -224,7 +224,7 @@ function stripFrontmatter(text) {
 // skills — DIRF's agnostic promise extended from registries to bodies.
 const QUOTED_SKILL = '(?:"[a-z0-9][a-z0-9-]*"|`[a-z0-9][a-z0-9-]*`)';
 const SKILL_TOOL_CALL = new RegExp(
-  `(\\b(?:not|never|don[’']t)\\s+)?\\b[Cc]alls?\\s+the\\s+Skill\\s+tool(?:\\s+(?:once|twice|\\w+\\s+times))?,?\\s+(?:with|for)\\s+` +
+  `(\\b(?:[Nn]ot|NOT|[Nn]ever|NEVER|[Cc]annot|(?:[Dd]on|[Cc]an)[’']t)\\s+(?:ever\\s+)?)?\\b[Cc]alls?\\s+the\\s+Skill\\s+tool(?:\\s+(?:once|twice|\\w+\\s+times))?,?\\s+(?:with|for)\\s+` +
   `(${QUOTED_SKILL}(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)${QUOTED_SKILL})*)`, "g");
 
 function bodySkillRefs(body) {
