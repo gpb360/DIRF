@@ -430,7 +430,8 @@ function renderPlan(planPath, target, { open = false, quiet = false, html = fals
   if (!html && !open && !existsSync(htmlPath)) {
     if (!quiet) {
       console.log(`Instructions written: ${join(outDir, "README.md")}`);
-      console.log(`Web view: dirf render ${plan.attempt?.id || basename(outDir)} --open`);
+      const from = projectRoot() === projectRoot(target) ? "" : ` --path ${JSON.stringify(target)}`;
+      console.log(`Web view: dirf render ${plan.attempt?.id || basename(outDir)} --open${from}`);
     }
     return;
   }
@@ -638,6 +639,8 @@ function cmdRender(args) {
   }
   const plan = JSON.parse(readFileSync(planPath, "utf8"));
   if (args.kickoff) {
+    if (args.open) throw new Error("--kickoff prints the startup prompt; it cannot be combined with --open");
+    if (![2, 3, 4, 5].includes(plan.schema_version)) throw new Error(`Attempt ${attempt.id} has an old workflow format. Run dirf migrate ${attempt.id} first.`);
     console.log(kickoffPrompt(plan));
     return;
   }
@@ -2501,6 +2504,7 @@ function parse(argv) {
 }
 
 function validateCompactOptions(cmd, args) {
+  if (args.kickoff && cmd !== "render") throw new Error("--kickoff is available only with render");
   if (args.summary && cmd !== "resume") throw new Error("--summary is available with resume; use state summary for a read-only query");
   if (args.requirementUpdateFile !== undefined && cmd !== "record-progress") throw new Error("--requirement-update-file is available only with record-progress");
   if ((args.requirementsCursor !== undefined || args.unresolvedWorkCursor !== undefined)

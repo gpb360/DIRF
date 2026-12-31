@@ -17,11 +17,11 @@ The candidate changes only this exact, uniquely located paragraph under
 `## Next step`:
 
 > Open the target repository in your current host. Load this README.md as the operating workflow and execute the task.
-> Follow the phases in order, act as one role at a time, and load only that role's detail. Read policy.md before editing. State an access blocker instead of guessing about unavailable files.
+> Follow the phases in order, act as one role at a time, and load only that role's detail. Read [policy.md](policy.md) before editing. State an access blocker instead of guessing about unavailable files.
 
 To:
 
-> Open the target repository. Follow this README.md's phases in order, one role at a time. Load only that role's detail. Read policy.md before editing. Report unavailable files; do not guess.
+> Open the target repository. Follow this README.md's phases in order, one role at a time. Load only that role's detail. Read [policy.md](policy.md) before editing. Report unavailable files; do not guess.
 
 Both instruct the reader to open the target, follow the README's ordered phases,
 act in one role, load only that role's detail, read policy before edits, and report

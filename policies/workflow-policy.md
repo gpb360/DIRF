@@ -1,7 +1,9 @@
 # Workflow Policy
 
 The README of the attempt holds the rules for state, scratch space, skills, and
-context reserve. This file adds the rules that every task needs.
+context reserve. This file adds the rules that every task needs. More rules, such
+as the Review Ladder, are in topic files: `policies/topics/` in the DIRF
+repository, `policy/` beside this file in an attempt.
 
 ## Folder Execution Contract
 - Treat each skill, tool, playbook, or workflow folder as an isolated unit whose root `README.md` is its public interface.
@@ -61,6 +63,11 @@ context reserve. This file adds the rules that every task needs.
 - For implementation and merge-readiness work, `Complete` requires a review of the current commit with no remaining issues,
   all required checks passed, all review conversations resolved, and proof that
   the corrected behavior works. Green checks alone are not completion.
+- Separate code pushed, PR text posted, checks completed, and review completed.
+  Never present one as proof of another.
+- Add no tool advertising or badge. Leave commit messages and code without
+  attribution unless the project asks for it. Project instructions that forbid
+  attribution win.
 - When the user says "full stop" or "full send", or says that nobody watches
   the thread, the user is absent. Whatever playbook the task routed to, also
   apply DIRF's bundled `unattended-delivery` skill and the skills it names.
@@ -74,7 +81,7 @@ context reserve. This file adds the rules that every task needs.
 
 ## Side observations
 - Park anything noticed that is NOT the current task (a side bug, a doc staleness, a "fix later") via `dirf notice "<note>"`. Default target: the active checkout owner. If no unique owner exists, use `--attempt <id>` or `--project`.
-- Never put side observations in HANDOFF.md — they are not status, decisions, or blockers.
+- Side observations go to `OBSERVATIONS.md`. Never put side observations in HANDOFF.md — they are not status, decisions, or blockers.
 - Do not act on a side observation in the current attempt. Log it and continue.
 - Observations are ephemeral to the attempt. Promote one to the project-level list with `dirf notice promote <N>` only if it should survive across sessions.
 
@@ -87,6 +94,7 @@ context reserve. This file adds the rules that every task needs.
 - Leave open risks or blockers explicit.
 
 ## Verification Contract
+- Define verification gates before merge or release.
 - Name each phase's verification command before work starts; a phase is done only with that command's output attached to the evidence.
 - Do not assume a skill, tool, or integration is available unless the resolved workflow, registry, or this policy lists it.
 - When a named verification cannot run, say so and mark the claim unverified rather than reporting success.

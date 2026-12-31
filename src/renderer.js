@@ -350,12 +350,12 @@ export function buildInstructions(workflow, outDir, skillBindings = [], { policy
     "",
     "## Next step",
     executionHandoff(),
-    "Follow the phases in order, act as one role at a time, and load only that role's detail. Read policy.md before editing. State an access blocker instead of guessing about unavailable files.",
+    "Follow the phases in order, act as one role at a time, and load only that role's detail. Read [policy.md](" + policyBase + "policy.md) before editing. State an access blocker instead of guessing about unavailable files.",
     "",
-    `For a host without file access, \`dirf render ${workflow.attempt?.id || workflow.name || "<name-or-id>"} --kickoff\` prints a startup prompt that repeats this workflow.`,
+    `For a host without file access, \`dirf render ${workflow.attempt?.id || workflow.name || "<name-or-id>"} --kickoff\`, run in the target repository, prints a startup prompt that repeats this workflow.`,
     "",
     "## Context reserve",
-    `Keep ${workflow.context_reserve_percent ?? 5}% of the model context available for handoff. When the host reports that reserve or less, update HANDOFF.md with completed work, decisions, changed files, validation, blockers, and the exact next action, then stop. If the host does not expose context usage, update HANDOFF.md after every completed phase.`,
+    `Keep ${workflow.context_reserve_percent ?? 5}% of the model context available for handoff. When the host reports that reserve or less, update HANDOFF.md with the objective, current phase, completed work, decisions, changed files, validation, blockers, and the exact next action, then stop. If the host does not expose context usage, update HANDOFF.md after every completed phase.`,
   ];
   lines.push("", "## Keep the work minimal", "", MINIMAL_EXECUTION_RULES.map((rule) => `- ${rule}`).join("\n"));
   if (usesFocusedOutput(workflow)) {
@@ -489,7 +489,7 @@ export function buildInstructions(workflow, outDir, skillBindings = [], { policy
   lines.push(
     "",
     "## Policy",
-    `Read [policy.md](${policyBase}policy.md) before editing.`,
+    `[policy.md](${policyBase}policy.md) holds the rules for every task.`,
     ...(neededTopics.length ? [
       `This task also needs ${neededTopics.map((name) => `[policy/${name}.md](${policyBase}policy/${name}.md)`).join(", ")}. Read ${neededTopics.length === 1 ? "it" : "them"} with the policy.`,
     ] : []),

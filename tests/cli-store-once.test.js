@@ -83,4 +83,7 @@ test("the kickoff prompt prints without writing files", () => {
   const before = readdirSync(folder).sort();
   assert.match(run(["render", id, "--path", target, "--kickoff"], env, target), /^You are executing the "one" DIRF workflow/);
   assert.deepEqual(readdirSync(folder).sort(), before);
+  const refused = (args, message) => assert.throws(() => run(args, env, target), (error) => message.test(`${error.message}${error.stderr || ""}${error.stdout || ""}`));
+  refused(["render", id, "--path", target, "--kickoff", "--open"], /cannot be combined with --open/);
+  refused(["build", "two", "fix it", "--path", target, "--kickoff"], /only with render/);
 });

@@ -139,11 +139,11 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   for the web view and `dirf render <attempt> --kickoff` for the startup prompt.
   Attempts that already have those files keep them, refreshed. Ten sample tasks
   take 56% less space.
-- **Policy topics** — the workflow policy is now a core of about 8 KB plus
+- **Policy topics** — the workflow policy is now a core of about 8.5 KB plus
   topics in `policy/`: pull requests, writing, delegation, findings, models,
   interface, planning, and compaction. `policy.md` says when to read each one,
   and the attempt README names the topics that the task needs. A bug fix reads
-  about 40% less before its first edit. See ADR 0008.
+  about 38% less before its first edit. See ADR 0008.
 - **`dirf review ready` checks file coverage** — for an open PR, readiness now
   compares the review walkthrough with Git's list of changed files
   (`git diff --name-only <base>...<head>`). It refuses a review that leaves a
