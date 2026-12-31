@@ -182,6 +182,9 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   fails, no reviewer starts; the check output goes to the commit's author.
 
 ### Fixed
+- **Windows line endings** — a copy of DIRF that Git checked out with CRLF line
+  endings, the default of Git for Windows, could not build, plan, or route a
+  task: the last field of each playbook was lost. Both line endings now work.
 - **`--open` on Windows** — `dirf build`, `dirf plan`, and `dirf render` with
   `--open` stopped with a stack trace, because `start` is a shell command and not
   a program. They now use the Windows file handler. The page also opens when its

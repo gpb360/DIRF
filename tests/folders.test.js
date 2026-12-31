@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { parseUnitReadme, resolveGraph, renderFolderHtml } from "../src/folders.js";
+import { ROOT } from "../src/paths.js";
 
 function unit(root, name, kind, uses = [], details = []) {
   const folder = join(root, name);
@@ -60,4 +61,17 @@ test("uses cannot escape the allowed roots", () => {
   const external = unit(outside, "external", "skill");
   const entry = unit(root, "entry", "workflow", [relative(join(root, "entry"), external)]);
   assert.throws(() => resolveGraph(entry, { allowedRoots: [root] }), /reference escapes allowed roots/);
+});
+
+test("every playbook reads the same with CRLF line endings", () => {
+  const playbooks = join(ROOT, "playbooks");
+  for (const name of readdirSync(playbooks)) {
+    const path = join(playbooks, name, "README.md");
+    if (!existsSync(path)) continue;
+    const unix = readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+    const expected = parseUnitReadme(unix, path);
+    const parsed = parseUnitReadme(unix.replace(/\n/g, "\r\n"), path);
+    assert.deepEqual(parsed.meta, expected.meta, name);
+    assert.equal(typeof parsed.meta.config, "object", name);
+  }
 });
