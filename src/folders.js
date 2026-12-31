@@ -24,7 +24,9 @@ export function parseUnitReadme(text, path = "README.md") {
   const end = text.indexOf("\n---", 3);
   if (end < 0) throw new Error(`${path}: missing closing frontmatter fence`);
   const meta = {};
-  for (const line of text.slice(4, end).split(/\r?\n/)) {
+  // Git on Windows checks out CRLF files, and the closing fence takes only the
+  // "\n". trimEnd drops the "\r" that would hide the last field.
+  for (const line of text.slice(4, end).trimEnd().split(/\r?\n/)) {
     const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
     if (match) meta[match[1]] = value(match[2]);
   }
