@@ -19,9 +19,13 @@ export function openCommand(filePath, platform = process.platform, env = process
 // failed command.
 export function openFile(filePath, { platform = process.platform, env = process.env, log = console.log, warn = console.error } = {}) {
   const { url, command, args } = openCommand(filePath, platform, env);
-  const child = spawn(command, args, { detached: true, stdio: "ignore" });
-  child.once("spawn", () => log(`Opened: ${url}`));
-  child.once("error", (error) => warn(`Could not open the page (${error.code || error.message}). Open this file yourself: ${filePath}`));
-  child.unref();
-  return child;
+  const failed = (error) => warn(`Could not open the page (${error.code || error.message}). Open this file yourself: ${filePath}`);
+  try {
+    // spawn reports a missing program through "error" and throws for some
+    // other faults.
+    const child = spawn(command, args, { detached: true, stdio: "ignore" });
+    child.once("spawn", () => log(`Opened: ${url}`));
+    child.once("error", failed);
+    child.unref();
+  } catch (error) { failed(error); }
 }

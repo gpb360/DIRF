@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -53,6 +53,16 @@ test("a missing opener leaves a saved attempt and says what to open", POSIX, () 
   assert.ok(result.stderr.includes(`Could not open the page (ENOENT). Open this file yourself: ${saved}`), result.stderr);
   assert.doesNotMatch(result.stdout, /Opened:/);
   assert.doesNotMatch(result.stderr, /at ChildProcess/);
+});
+
+test("an opener that cannot start for another reason is a note too", POSIX, () => {
+  const { build } = project();
+  const bin = mkdtempSync(join(tmpdir(), "dirf-open-bin-"));
+  const opener = join(bin, process.platform === "darwin" ? "open" : "xdg-open");
+  symlinkSync(opener, opener);
+  const result = build({ PATH: `${bin}:${process.env.PATH}` }, "--json");
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(JSON.parse(result.stdout).workflow));
 });
 
 test("--open hands the saved page to the opener, and --json stays readable", POSIX, async () => {

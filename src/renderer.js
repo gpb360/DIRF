@@ -184,10 +184,10 @@ export function parseAgentMd(path) {
   const text = readFileSync(path, "utf-8");
   const frontmatter = {};
   let body = text;
-  if (text.startsWith("---\n")) {
+  if (/^---\r?\n/.test(text)) {
     const end = text.indexOf("\n---", 4);
     if (end !== -1) {
-      for (const line of text.slice(4, end).split(/\r?\n/)) {
+      for (const line of text.slice(4, end).trimEnd().split(/\r?\n/)) {
         const m = FM_RE.exec(line);
         if (m) frontmatter[m[1]] = m[2].trim();
       }
