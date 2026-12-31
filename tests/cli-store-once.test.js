@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { TIMEOUT, run } from "./helpers/cli-grill-e2e-harness.js";
 import { policyFiles } from "../src/policy.js";
+import { saveSharedFiles } from "../src/state.js";
 
 function project() {
   const home = mkdtempSync(join(tmpdir(), "dirf-store-once-home-"));
@@ -70,27 +71,39 @@ test("every attempt has a complete HTML view", () => {
   }
 });
 
-test("a policy changed by hand is restored, and an older version stays", () => {
+test("changed content gets its own folder, and the earlier version stays", (t) => {
+  const before = process.env.DIRF_HOME;
+  process.env.DIRF_HOME = mkdtempSync(join(tmpdir(), "dirf-store-once-shared-"));
+  t.after(() => { if (before === undefined) delete process.env.DIRF_HOME; else process.env.DIRF_HOME = before; });
+  const first = saveSharedFiles("demo", "policy", { "policy.md": "one\n", "policy/a.md": "same\n" });
+  const second = saveSharedFiles("demo", "policy", { "policy.md": "two\n", "policy/a.md": "same\n" });
+  assert.notEqual(first, second);
+  assert.equal(readFileSync(join(first, "policy.md"), "utf8"), "one\n");
+  assert.equal(readFileSync(join(second, "policy.md"), "utf8"), "two\n");
+  assert.equal(saveSharedFiles("demo", "policy", { "policy/a.md": "same\n", "policy.md": "one\n" }), first, "the order of files does not matter");
+  assert.equal(readdirSync(dirname(first)).length, 2);
+});
+
+test("a policy changed by hand is restored", () => {
   const { env, target, build } = project();
   const { id, folder } = build("one", "fix the login bug");
   const policy = policyPath(folder);
-  const older = join(dirname(dirname(policy)), "0000000000000000");
-  mkdirSync(older);
-  writeFileSync(join(older, "policy.md"), "# Older policy\n");
   writeFileSync(policy, "# Edited\n");
   run(["resume", id, "--path", target, "--json"], env, target);
   assert.equal(readFileSync(policy, "utf8"), policyFiles()["policy.md"]);
-  assert.equal(readFileSync(join(older, "policy.md"), "utf8"), "# Older policy\n");
 });
 
 test("an attempt saved by an earlier version still resumes", () => {
   const { env, target, build } = project();
   const { id, folder } = build("old", "fix the login bug");
   writeFileSync(join(folder, "policy.md"), "# Old copy\n");
+  mkdirSync(join(folder, "policy"));
+  writeFileSync(join(folder, "policy", "old-topic.md"), "# Old topic\n");
   writeFileSync(join(folder, "kickoff.md"), "old prompt\n");
   writeFileSync(join(folder, "instructions.html"), "old view");
   run(["resume", id, "--path", target, "--json"], env, target);
   assert.equal(existsSync(join(folder, "policy.md")), false);
+  assert.equal(existsSync(join(folder, "policy")), false);
   assert.ok(existsSync(policyPath(folder)));
   // Files that the attempt already had stay, with current content.
   assert.match(readFileSync(join(folder, "kickoff.md"), "utf8"), /^You are executing the "old" DIRF workflow/);

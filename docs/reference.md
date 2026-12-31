@@ -456,7 +456,7 @@ skills/          bounded task-oriented skill folders
 tools/           isolated tool invocation folders
 registry/        agents, skill metadata, and legacy compatibility JSON
 agents/          bundled default agents (fallback-only — installed host agents always win)
-policies/        workflow-policy.md (core, embedded in every instruction set) and topics/
+policies/        workflow-policy.md (core, linked from every instruction set) and topics/
 tests/           <domain>.test.js files using node:test
 scripts/         smoke.js integration check
 workflows/       authored reusable workflow folders
