@@ -19,7 +19,7 @@ jobs:
         shell: pwsh
         run: |
           git config --get core.autocrlf
-          git worktree add -q ..\before a47452a23c26bc0c29e4ac6cdb4a3a38b6f5d0e5
+          git -c core.autocrlf=false worktree add -q ..\before a47452a23c26bc0c29e4ac6cdb4a3a38b6f5d0e5
           $env:DIRF_HOME = "$env:RUNNER_TEMP\before-store"
           $t = "$env:RUNNER_TEMP\before-target"; git init -q $t
           node ..\before\src\cli.js setup $t
@@ -46,8 +46,10 @@ jobs:
   suite:
     runs-on: windows-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { shard: [1, 2, 3, 4], ref: [fix, before-139] } }
+    strategy: { fail-fast: false, matrix: { shard: [1, 2, 3, 4], ref: [fix, fix-lf, before-139] } }
     steps:
+      - if: matrix.ref != 'fix'
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
       - if: matrix.ref == 'before-139'
