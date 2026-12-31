@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { shortenAssignment, assessAssignment, runExperiment } from "../scripts/assignment-experiment.js";
 
-const opening = "Open the target repository in your current host. Load this README.md as the operating workflow and execute the task.\nFollow the phases in order, act as one role at a time, and load only that role's detail. Read policy.md before editing. State an access blocker instead of guessing about unavailable files.";
+const opening = "Open the target repository in your current host. Load this README.md as the operating workflow and execute the task.\nFollow the phases in order, act as one role at a time, and load only that role's detail. Read [policy.md](policy.md) before editing. State an access blocker instead of guessing about unavailable files.";
 
 test("a shorter assignment retains the task and safety instructions", () => {
   const original = `## Objective\nBuild an email preview; do not send email.\n\n## Next step\n${opening}\n\n## Definition of Done\nAn email preview, not a delivery.\n`;
@@ -13,7 +13,7 @@ test("a shorter assignment retains the task and safety instructions", () => {
   assert.ok(Buffer.byteLength(candidate) < Buffer.byteLength(original), "candidate must be smaller, including all its instructions");
   assert.ok(candidate.includes("Build an email preview; do not send email."));
   assert.ok(candidate.includes("An email preview, not a delivery."));
-  assert.ok(candidate.includes("Read policy.md before editing."));
+  assert.ok(candidate.includes("Read [policy.md](policy.md) before editing."));
   assert.ok(candidate.includes("do not guess"));
 });
 
@@ -27,7 +27,7 @@ test("the offline experiment compares complete generated assignments and retains
     assert.equal(entry.benefit_pass, true);
     assert.ok(entry.original.includes("## Definition of Done"));
     assert.ok(entry.original.includes("## Policy"));
-    assert.ok(entry.generated_files_bytes > entry.baseline_bytes, "linked policy, kickoff and detail files count towards the complete generated pack");
+    assert.ok(entry.generated_files_bytes > entry.baseline_bytes, "linked policy and detail files count towards the complete generated pack");
     assert.equal(entry.candidate_files_bytes, entry.generated_files_bytes - entry.saved_bytes);
     assert.match(entry.baseline_sha256, /^[a-f0-9]{64}$/);
     assert.match(entry.candidate_sha256, /^[a-f0-9]{64}$/);

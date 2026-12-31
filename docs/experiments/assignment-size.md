@@ -17,11 +17,11 @@ The candidate changes only this exact, uniquely located paragraph under
 `## Next step`:
 
 > Open the target repository in your current host. Load this README.md as the operating workflow and execute the task.
-> Follow the phases in order, act as one role at a time, and load only that role's detail. Read policy.md before editing. State an access blocker instead of guessing about unavailable files.
+> Follow the phases in order, act as one role at a time, and load only that role's detail. Read [policy.md](policy.md) before editing. State an access blocker instead of guessing about unavailable files.
 
 To:
 
-> Open the target repository. Follow this README.md's phases in order, one role at a time. Load only that role's detail. Read policy.md before editing. Report unavailable files; do not guess.
+> Open the target repository. Follow this README.md's phases in order, one role at a time. Load only that role's detail. Read [policy.md](policy.md) before editing. Report unavailable files; do not guess.
 
 Both instruct the reader to open the target, follow the README's ordered phases,
 act in one role, load only that role's detail, read policy before edits, and report
@@ -39,7 +39,7 @@ npm run check:release
 Without `--summary`, the report includes both complete assignments and their
 SHA-256 hashes for inspection or restoration. It reports UTF-8 bytes, not
 token estimates. Candidate size includes every candidate instruction; there
-is no hidden extra prompt. Linked policy, kickoff and detail files stay unchanged
+is no hidden extra prompt. Linked policy and detail files stay unchanged
 and are included in the generated-pack accounting, even though a host may load
 only some of them. The script creates and removes only its own unique scratch
 directory inside the checkout. It makes no model, provider or state calls.

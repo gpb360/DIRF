@@ -6,7 +6,7 @@
 //   dirf plan   <name> "<task>" [--path DIR] [--profile FILE] [--models FILE] [--providers LIST] [--research] [--playbooks DIR]  lifecycle planning attempt
 //   dirf create <name> "<task>" [--path DIR] [--profile FILE] [--models FILE] [--providers LIST] [--playbooks DIR]  route -> attempt workflow JSON only
 //   dirf learn [URL|FILE|TEXT] [--path DIR] [--profile FILE] [--file FILE] create a read-only learning review
-//   dirf render <name-or-id> [--path DIR] [--open]       render the latest matching attempt
+//   dirf render <name-or-id> [--path DIR] [--open|--kickoff]  render the latest matching attempt
 //   dirf list [--path DIR]                               list saved attempts
 //   dirf status [--path DIR] [--json]                    show project and repository state
 //   dirf resume <name-or-id> [--path DIR] [--json|--full] claim task and show its next action
@@ -29,14 +29,14 @@ import { collectRoutingFacts, loadPlaybooks, recommend } from "./router.js";
 import { detectWorktreeTool } from "./worktree-tool.js";
 import { applyJanitor, formatBinReport, formatJanitorReport, formatPurgeReport, listBin, planJanitor, purgeBin, restoreFromBin } from "./worktree-janitor.js";
 import { bundledSkills, detectHarnesses, discover, discoverAgents, enrichDiscovered, lintSkillMetadata, loadRegistry, loadTrustedSources, missingSkillFiles, providerForPath, resolveAgentSkills, detectSkillHost, skillClashes, skillIsIncomplete, tokenBudget } from "./skills.js";
-import { FOCUSED_OUTPUT_RULES, buildInstructions, buildHtml } from "./renderer.js";
+import { FOCUSED_OUTPUT_RULES, buildInstructions, buildHtml, kickoffPrompt } from "./renderer.js";
 import { main as validateMain, validateSnapshot } from "./validate.js";
 import { inspect, detectStackProfile } from "./inspect.js";
 import { installationDiagnostics } from "./doctor.js";
 import { buildFlow, findCapabilityGaps, reconcile } from "./flow.js";
 import { graphLines, renderFolderHtml, resolveGraph } from "./folders.js";
 import { createAttempt, findAttempt, listAttempts, loadProjectConfig, projectRoot, repositoryIdentity, setupProject } from "./project.js";
-import { resolveReviewProject, recordReviewRound, recordedReviewEntries, resetReviewRounds, assertReviewRoundRecorded, resolveProject, resolveProjectReference, listProjects, registerProject, linkCheckout, readHandoff, writeHandoff, listAttempts as listAttemptsState, getAttempt as getAttemptState, storeHome, storeProjectDir, importHandoff, migrateCleanup, appendObservation, listObservations, promoteObservation, startTrackingAttempt, updateAttemptLifecycle, attemptPhases, attemptContextState, attemptContextStates, projectHandoffContextState, attemptGateState, checkoutOwners, pendingGates, gateIsPending, recordedEvidence, autoAdvance, readSettings, writeSettings, linkAttemptWorktree, claimAttemptCheckout, inspectProjectWorktrees, archiveWorktree, remindArchivedWorktree, removeArchivedWorktree, portfolioSnapshot, setProjectStatus, attemptNextAction, projectWorkSnapshot, observeAttempt, bindExecutionAuthority, syncAttemptFromHandoff, recordProgress, listAttemptArtifacts, recordAttemptArtifact, acceptAttemptArtifact, governingAttemptArtifact, readAttemptSkillBindings, writeAttemptSkillBindings, workflowGates, attemptAudit, runBuiltinCheck, attemptSummary, deriveSlug, checkoutSummary, gitLocation, setAttemptScope } from "./state.js";
+import { resolveReviewProject, recordReviewRound, recordedReviewEntries, resetReviewRounds, assertReviewRoundRecorded, resolveProject, resolveProjectReference, listProjects, registerProject, linkCheckout, readHandoff, writeHandoff, listAttempts as listAttemptsState, getAttempt as getAttemptState, storeHome, storeProjectDir, importHandoff, migrateCleanup, appendObservation, listObservations, promoteObservation, startTrackingAttempt, updateAttemptLifecycle, attemptPhases, attemptContextState, attemptContextStates, projectHandoffContextState, attemptGateState, checkoutOwners, pendingGates, gateIsPending, recordedEvidence, autoAdvance, readSettings, writeSettings, linkAttemptWorktree, claimAttemptCheckout, inspectProjectWorktrees, archiveWorktree, remindArchivedWorktree, removeArchivedWorktree, portfolioSnapshot, setProjectStatus, attemptNextAction, projectWorkSnapshot, observeAttempt, bindExecutionAuthority, syncAttemptFromHandoff, recordProgress, listAttemptArtifacts, recordAttemptArtifact, acceptAttemptArtifact, governingAttemptArtifact, readAttemptSkillBindings, writeAttemptSkillBindings, saveSharedFiles, workflowGates, attemptAudit, runBuiltinCheck, attemptSummary, deriveSlug, checkoutSummary, gitLocation, setAttemptScope } from "./state.js";
 import { ARTIFACT_TYPES, explainGoverningArtifact } from "./artifacts.js";
 import { exportGraphify, exportObsidian } from "./exports.js";
 import {
@@ -48,7 +48,7 @@ import {
   verifyEvidenceLedger,
 } from "./governance.js";
 import { DEFAULT_ISSUE_POLICY } from "./issue-governance.js";
-import { policyHash } from "./policy.js";
+import { policyFiles, policyHash } from "./policy.js";
 import { buildModelAdvice, normalizeModelCatalog } from "./model-advice.js";
 import { checkoutRoot as skillCheckoutRoot, materializeSkills, removeMaterializedSkills } from "./skill-materialize.js";
 import { binding as skillBinding } from "./skill-bindings.js";
@@ -416,18 +416,20 @@ function savePlan(plan, attempt, target) {
   return path;
 }
 
-function renderPlan(planPath, target, openBrowser = false, quiet = false) {
+// Writes the Markdown set for the agent and the HTML view for the person who
+// looks at the attempt.
+function renderPlan(planPath, target, { open = false, quiet = false } = {}) {
   const plan = JSON.parse(readFileSync(planPath, "utf-8"));
   const outDir = dirname(planPath);
   const slug = resolveProject(target).slug;
   const bindings = readAttemptSkillBindings(slug, plan.attempt?.id || basename(outDir));
-  const written = buildInstructions(plan, outDir, bindings);
+  buildInstructions(plan, outDir, bindings, { policyDir: saveSharedFiles(slug, "policy", policyFiles()) });
+  const kickoffPath = join(outDir, "kickoff.md");
+  if (existsSync(kickoffPath)) writeFileSync(kickoffPath, `${kickoffPrompt(plan)}\n`, "utf-8");
   const htmlPath = join(outDir, "instructions.html");
   writeFileSync(htmlPath, buildHtml(plan, bindings), "utf-8");
-  written.push(htmlPath);
   if (!quiet) console.log(`Spec kit rendered: ${htmlPath}`);
-  if (openBrowser) openBrowserAt(htmlPath);
-  return htmlPath;
+  if (open) openBrowserAt(htmlPath);
 }
 
 function openBrowserAt(filePath) {
@@ -463,7 +465,7 @@ function cmdBuild(args) {
   const attempt = createAttempt(target, args.name);
   const planPath = savePlan(plan, attempt, target);
   if (!args.json) console.log(`Attempt saved: ${attempt.id}`);
-  renderPlan(planPath, target, args.open, args.json);
+  renderPlan(planPath, target, { open: args.open, quiet: args.json });
   if (args.json) console.log(JSON.stringify({ attempt: publicAttemptForSlug(resolveProject(target).slug, attempt), workflow: planPath }, null, 2));
 }
 
@@ -486,7 +488,7 @@ function cmdPlan(args) {
   const planPath = savePlan(plan, attempt, target);
   console.log(`Plan saved: ${attempt.id}`);
   console.log(`Lifecycle: ${plan.skill_flow.steps.map((step) => step.stage).join(" -> ")}`);
-  renderPlan(planPath, target, args.open);
+  renderPlan(planPath, target, { open: args.open });
 }
 
 function cmdCreate(args) {
@@ -628,9 +630,15 @@ function cmdRender(args) {
     process.exit(2);
   }
   const plan = JSON.parse(readFileSync(planPath, "utf8"));
+  if (args.kickoff) {
+    if (args.open) throw new Error("--kickoff prints the startup prompt; it cannot be combined with --open");
+    if (![2, 3, 4, 5].includes(plan.schema_version)) throw new Error(`Attempt ${attempt.id} has an old workflow format. Run dirf migrate ${attempt.id} first.`);
+    console.log(kickoffPrompt(plan));
+    return;
+  }
   const bindings = refreshSkillBindings(plan, readAttemptSkillBindings(project.slug, attempt.id), target);
   writeAttemptSkillBindings(project.slug, attempt.id, bindings);
-  renderPlan(planPath, target, args.open);
+  renderPlan(planPath, target, { open: args.open });
 }
 
 function publicAttemptForSlug(slug, attempt, context = null) {
@@ -811,7 +819,7 @@ function cmdResume(args) {
     const plan = JSON.parse(readFileSync(planPath, "utf8"));
     const bindings = refreshSkillBindings(plan, readAttemptSkillBindings(project.slug, attempt.id), target);
     writeAttemptSkillBindings(project.slug, attempt.id, bindings);
-    if ([2, 3, 4, 5].includes(plan.schema_version)) renderPlan(planPath, target, false, true);
+    if ([2, 3, 4, 5].includes(plan.schema_version)) renderPlan(planPath, target, { quiet: true });
     const missing = bindings.filter((binding) => binding.status !== "installed");
     if (missing.length) {
       const detail = missing.map((binding) => skillIsIncomplete(binding)
@@ -2472,6 +2480,7 @@ function parse(argv) {
       continue;
     }
     if (a === "--auto") { out.auto = true; continue; }
+    if (a === "--kickoff") { out.kickoff = true; continue; }
     if (a === "--wait") { out.wait = rest[++i]; continue; }
     if (a === "--comment") { out.comment = rest[++i]; continue; }
     if (a === "--words") {
@@ -2487,6 +2496,7 @@ function parse(argv) {
 }
 
 function validateCompactOptions(cmd, args) {
+  if (args.kickoff && cmd !== "render") throw new Error("--kickoff is available only with render");
   if (args.summary && cmd !== "resume") throw new Error("--summary is available with resume; use state summary for a read-only query");
   if (args.requirementUpdateFile !== undefined && cmd !== "record-progress") throw new Error("--requirement-update-file is available only with record-progress");
   if ((args.requirementsCursor !== undefined || args.unresolvedWorkCursor !== undefined)
@@ -2505,7 +2515,7 @@ Usage:
   dirf create <name> "<task>" [--path DIR] [--profile FILE] [--models FILE] [--providers LIST] [--playbooks DIR]   JSON only
   dirf learn [URL|FILE|TEXT] [--path DIR] [--profile FILE] [--file FILE] [--language CODE] [--name NAME] [--json]
                                                       ingest a source; implementation requires an accepted recommendation and decision
-  dirf render <name-or-id> [--path DIR] [--open]       re-render an attempt
+  dirf render <name-or-id> [--path DIR] [--open|--kickoff]  re-render an attempt; --kickoff prints a startup prompt
   dirf validate <folder>                              validate a folder DAG
   dirf graph <folder>                                 print ordered folder DAG
   dirf run <folder> [--no-focused-output]             print deterministic execution handoff

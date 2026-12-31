@@ -88,15 +88,22 @@ workflow folder
 ├── attempt.json                        # portable attempt identity
 ├── workflow.json                       # resolved workflow snapshot
 ├── README.md                           # authoritative router and frontmatter
-├── policy.md                           # the core policy, and when to read each topic
-├── policy/                             # policy topics, loaded when their work starts
-│   ├── pull-requests.md
-│   └── ...
 ├── agents/
 │   ├── frontend-developer.md           # lazy-loaded detail per agent
 │   └── ...
 └── instructions.html                   # self-contained human render (gitignored)
+
+~/.dirf/projects/<slug>/shared/policy/<digest>/
+├── policy.md                           # the core policy, and when to read each topic
+└── policy/                             # policy topics, loaded when their work starts
+    ├── pull-requests.md
+    └── ...
 ```
+
+Attempts link the shared policy instead of holding a copy. The digest names the
+exact content, so an older version stays when a later DIRF ships another one.
+`dirf render <attempt> --kickoff` prints a startup prompt for a host without
+file access.
 
 The AI loads `README.md` first, follows its ordered folder references, then
 loads only the detail file required by the active stage.
@@ -204,7 +211,7 @@ dirf setup [path] [--tracker local] [--context single|multi] [--reserve-percent 
 dirf build  <name> "<task>" [--path DIR] [--profile FILE] [--models FILE] [--providers LIST] [--open]   full pipeline: route -> JSON -> md + html
 dirf plan   <name> "<task>" [--path DIR] [--profile FILE] [--models FILE] [--providers LIST] [--research] discovery through handoff, without implementation
 dirf create <name> "<task>" [--path DIR] [--profile FILE] [--models FILE] [--providers LIST]             route -> workflow JSON only
-dirf render <name-or-id> [--path DIR] [--open]       render the latest matching attempt
+dirf render <name-or-id> [--path DIR] [--open|--kickoff]  render the latest matching attempt
 dirf list [--path DIR]                               list a project's attempts
 dirf status [--path DIR] [--json]                    show project and repository state (--json is machine-readable)
 dirf resume <name-or-id> [--path DIR] [--json|--full] claim task and show its next action (--json returns structured state)
@@ -449,7 +456,7 @@ skills/          bounded task-oriented skill folders
 tools/           isolated tool invocation folders
 registry/        agents, skill metadata, and legacy compatibility JSON
 agents/          bundled default agents (fallback-only — installed host agents always win)
-policies/        workflow-policy.md (core, embedded in every instruction set) and topics/
+policies/        workflow-policy.md (core, linked from every instruction set) and topics/
 tests/           <domain>.test.js files using node:test
 scripts/         smoke.js integration check
 workflows/       authored reusable workflow folders

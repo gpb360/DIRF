@@ -105,6 +105,7 @@ try {
 
   if (!readFileSync(html, "utf8").startsWith("<!doctype html>")) throw new Error("HTML missing doctype");
   assertContains(run(["render", "smoke", "--path", TARGET]), "Spec kit rendered:");
+  assertContains(run(["render", attemptId, "--path", TARGET, "--kickoff"]), "You are executing the");
   assertContains(run(["list", "--path", TARGET]), attemptId);
   status = run(["status", "--path", TARGET]);
   assertContains(status, "Attempts: 5");

@@ -89,9 +89,9 @@ test("kickoff prompt is optional in Markdown and embedded in HTML, preserving st
 
   const outDir = mkdtempSync(join(tmpdir(), "dirf-kickoff-"));
   const readme = (buildInstructions(workflow, outDir), readFileSync(join(outDir, "README.md"), "utf-8"));
-  assert.ok(readme.includes("[kickoff.md](kickoff.md)"));
+  assert.ok(readme.includes("`dirf render demo --kickoff`, run in the target repository, prints a startup prompt"));
   assert.ok(!readme.includes('"demo" DIRF workflow'));
-  assert.equal(readFileSync(join(outDir, "kickoff.md"), "utf8"), prompt + "\n");
+  assert.equal(existsSync(join(outDir, "kickoff.md")), false);
   assert.equal((readme.match(/## Focused output/g) || []).length, 1);
   assert.match(readme, /Repository: not recorded/);
   assert.match(readme, /act as one role at a time/);

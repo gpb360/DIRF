@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { buildInstructions } from "../src/renderer.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const OPENING = "Open the target repository in your current host. Load this README.md as the operating workflow and execute the task.\nFollow the phases in order, act as one role at a time, and load only that role's detail. Read policy.md before editing. State an access blocker instead of guessing about unavailable files.";
-const SHORT_OPENING = "Open the target repository. Follow this README.md's phases in order, one role at a time. Load only that role's detail. Read policy.md before editing. Report unavailable files; do not guess.";
+const OPENING = "Open the target repository in your current host. Load this README.md as the operating workflow and execute the task.\nFollow the phases in order, act as one role at a time, and load only that role's detail. Read [policy.md](policy.md) before editing. State an access blocker instead of guessing about unavailable files.";
+const SHORT_OPENING = "Open the target repository. Follow this README.md's phases in order, one role at a time. Load only that role's detail. Read [policy.md](policy.md) before editing. Report unavailable files; do not guess.";
 
 function openingPosition(original) {
   const marker = "\n## Next step\n";

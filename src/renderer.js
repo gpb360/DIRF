@@ -1,8 +1,8 @@
 // Renders workflow Markdown and its self-contained HTML view.
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { AGENTS_DIR, ROOT } from "./paths.js";
-import { policyText, policyTopics, requiredPolicyTopics } from "./policy.js";
+import { policyFiles, policyTopics, requiredPolicyTopics } from "./policy.js";
 import { SKILL_STATUS, missingSkillFiles, skillIsIncomplete } from "./skills.js";
 
 const GOVERNANCE_MARKER = "<!-- governance:v1 -->";
@@ -305,7 +305,9 @@ function inline(text) {
 // --------------------------------------------------------------------------- //
 // Lean markdown instruction set (router + per-agent detail)
 // --------------------------------------------------------------------------- //
-export function buildInstructions(workflow, outDir, skillBindings = []) {
+// `policyDir` is a folder that already holds the policy files. Without it the
+// set is self-contained and gets its own copy.
+export function buildInstructions(workflow, outDir, skillBindings = [], { policyDir = null } = {}) {
   assertSnapshot(workflow);
   // Write a lean instruction set: README.md router + per-agent detail files.
   // Returns the list of written file paths. Discovery is scoped to the
@@ -320,6 +322,7 @@ export function buildInstructions(workflow, outDir, skillBindings = []) {
   const flow = workflow.skill_flow;
   const topics = policyTopics();
   const neededTopics = requiredPolicyTopics(workflow, topics);
+  const policyBase = policyDir ? `${relative(outDir, policyDir).replaceAll("\\", "/")}/` : "";
   const written = [];
   const skillUnits = (flow?.steps || []).map((step, index) => ({
     ...step,
@@ -347,16 +350,14 @@ export function buildInstructions(workflow, outDir, skillBindings = []) {
     "",
     "## Next step",
     executionHandoff(),
-    "Follow the phases in order, act as one role at a time, and load only that role's detail. Read policy.md before editing. State an access blocker instead of guessing about unavailable files.",
+    "Follow the phases in order, act as one role at a time, and load only that role's detail. Read [policy.md](" + policyBase + "policy.md) before editing. State an access blocker instead of guessing about unavailable files.",
     "",
-    "For a copyable startup prompt, open [kickoff.md](kickoff.md). It repeats this workflow for hosts without file access; do not load both by default.",
+    `For a host without file access, \`dirf render ${workflow.attempt?.id || workflow.name || "<name-or-id>"} --kickoff\`, run in the target repository, prints a startup prompt that repeats this workflow.`,
     "",
     "## Context reserve",
     `Keep ${workflow.context_reserve_percent ?? 5}% of the model context available for handoff. When the host reports that reserve or less, update HANDOFF.md with the objective, current phase, completed work, decisions, changed files, validation, blockers, and the exact next action, then stop. If the host does not expose context usage, update HANDOFF.md after every completed phase.`,
   ];
   lines.push("", "## Keep the work minimal", "", MINIMAL_EXECUTION_RULES.map((rule) => `- ${rule}`).join("\n"));
-  writeFileSync(join(outDir, "kickoff.md"), kickoffPrompt(workflow) + "\n", "utf8");
-  written.push(join(outDir, "kickoff.md"));
   if (usesFocusedOutput(workflow)) {
     lines.push("", "## Focused output", "", "For status updates, validation summaries, and handoffs:");
     for (const rule of focusedOutputRules(workflow)) lines.push(`- ${rule}`);
@@ -488,9 +489,9 @@ export function buildInstructions(workflow, outDir, skillBindings = []) {
   lines.push(
     "",
     "## Policy",
-    "Read [policy.md](policy.md) before editing.",
+    `[policy.md](${policyBase}policy.md) holds the rules for every task.`,
     ...(neededTopics.length ? [
-      `This task also needs ${neededTopics.map((name) => `[policy/${name}.md](policy/${name}.md)`).join(", ")}. Read ${neededTopics.length === 1 ? "it" : "them"} with the policy.`,
+      `This task also needs ${neededTopics.map((name) => `[policy/${name}.md](${policyBase}policy/${name}.md)`).join(", ")}. Read ${neededTopics.length === 1 ? "it" : "them"} with the policy.`,
     ] : []),
     "",
     "## If blocked",
@@ -536,18 +537,16 @@ export function buildInstructions(workflow, outDir, skillBindings = []) {
     written.push(skillReadme);
   }
 
+  // Remove an earlier copy, so one attempt never shows two policies.
+  rmSync(join(outDir, "policy"), { recursive: true, force: true });
+  rmSync(join(outDir, "policy.md"), { force: true });
   const policySrc = resolve(ROOT, workflow.policy || "policies/workflow-policy.md");
-  const policyDst = join(outDir, "policy.md");
-  const topicsSub = join(outDir, "policy");
-  rmSync(topicsSub, { recursive: true, force: true });
-  if (existsSync(policySrc)) {
-    writeFileSync(policyDst, policyText(policySrc, topics), "utf-8");
-    written.push(policyDst);
-    mkdirSync(topicsSub, { recursive: true });
-    for (const { name, text } of topics) {
-      const topicPath = join(topicsSub, `${name}.md`);
-      writeFileSync(topicPath, text, "utf-8");
-      written.push(topicPath);
+  if (!policyDir && existsSync(policySrc)) {
+    for (const [name, text] of Object.entries(policyFiles(policySrc, topics))) {
+      const path = join(outDir, name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text, "utf-8");
+      written.push(path);
     }
   }
 
