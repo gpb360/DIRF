@@ -131,6 +131,10 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   that fix with only the fix request and the earlier reviews as input, not the
   session of the earlier fixer. `dirf review loop` sets `DIRF_REVIEW_NEW_AGENT=1`
   for the fixer command in that case.
+- **Decisions in `record-progress`** — `--decision "TEXT"`, which you can repeat
+  (MCP: `decisions`), adds a settled decision to Decisions and assumptions in
+  the task handoff. The project handoff names the task handoff file instead of
+  copying the decisions.
 
 ### Changed
 - **Smaller attempts** — attempts of one project link one saved copy of the
@@ -142,7 +146,7 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   topics in `policy/`: pull requests, writing, delegation, findings, models,
   interface, planning, and compaction. `policy.md` says when to read each one,
   and the attempt README names the topics that the task needs. A bug fix reads
-  about 37% less before its first edit. See ADR 0008.
+  about a third less before its first edit. See ADR 0008.
 - **`dirf review ready` checks file coverage** — for an open PR, readiness now
   compares the review walkthrough with Git's list of changed files
   (`git diff --name-only <base>...<head>`). It refuses a review that leaves a
@@ -182,6 +186,30 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   fails, no reviewer starts; the check output goes to the commit's author.
 
 ### Fixed
+- **A finished plan can be completed** — `dirf attempt complete` refused any
+  attempt whose soft checks had no recorded run, although soft checks are only
+  tracked. So a Grill With Docs plan could not be marked complete without an
+  unrelated command run at each stage. Soft checks no longer block completion or
+  mark the attempt `unaudited`; `--strict` still asks for them. Instead,
+  `pr-unattended` now needs a `review.json` with a PASS verdict before its
+  readiness stage ends. Attempts saved before this change keep the gates they
+  were saved with, so for them the accept at the last stage is the only check.
+- **Completion says what is wrong** — completion now refuses a decision that was
+  denied after its stage was crossed. When typed `--evidence` crosses a verify
+  gate, the command warns at once. The completion error says when `--run` or
+  dropping `--strict` is enough, and names `dirf attempt close` for work that
+  shipped.
+- **Handing a task to the next agent** — `dirf build`, `plan`, and `create` print the command that
+  starts the attempt, and an idle `dirf state active` lists attempts that are
+  saved but not started. For a started task it prints the workflow and handoff
+  paths, and says when the last stage is accepted. It explains a missing
+  requirement mapping in words instead of a warning code. The attempt README
+  lists the commands that keep the record current, and says to skip questions
+  that the handoff already answers. `attempt advance` prints the new stage.
+  `record-progress` without `--phase` records the stage the task is at, which
+  completion compares.
+- **No git error for a project without a remote** — `dirf build` no longer
+  prints `No such remote 'origin'`.
 - **Windows line endings** — a copy of DIRF that Git checked out with CRLF line
   endings, the default of Git for Windows, could not build, plan, or route a
   task: the last field of each playbook was lost. `dirf validate` refused the

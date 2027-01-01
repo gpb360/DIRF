@@ -187,8 +187,11 @@ Gates are deterministic: a verify gate opens only on a run the CLI executed
 with exit 0 (or a built-in `check` the CLI ran itself). Completion also requires
 a current task handoff with the matching task ID and phase. Legacy handoffs
 without a task ID use the canonical handoff freshness check. Legacy `--evidence "text"` still crosses mid-flow gates
-for in-flight attempts, but it can never complete a gated attempt — the error
-says to abandon and restart — and such attempts project as `unaudited`. Every
+for in-flight attempts, but an attempt that crossed a verify gate this way can
+never complete. The command warns at once, and the error names both ways out:
+close the attempt with its proof if the work shipped, or abandon it and start
+again. Such attempts project as `unaudited`. A soft gate
+without captured evidence blocks completion only with `--strict`. Every
 shipped playbook ends its final phase in a user-owned decision gate, so a
 gated attempt cannot complete without a recorded human accept.
 
@@ -226,7 +229,8 @@ old cursors. Restart from the first page after that rejection.
 The summary references the accepted plan, requirement IDs, decisions, proof,
 warnings, and one next action. Detailed prose stays behind references. A legacy
 attempt without an explicit mapping reports `mapping_missing` and unverified
-evidence. The query preserves its handoff bytes.
+evidence. A mapping is optional, so `dirf state active` says this in plain words
+and keeps the code for JSON readers. The query preserves its handoff bytes.
 
 Choose resume when you intend to claim the named attempt:
 
@@ -337,6 +341,11 @@ task you own. Use the existing task ID and current phase:
 ```bash
 dirf record-progress "Result and evidence" --attempt <id> --phase "<current phase>" --next "<one next action>"
 ```
+
+Add `--decision "<text>"`, once per decision, for what the user settled. It goes
+under Decisions and assumptions in the task handoff. The project handoff does
+not copy it; it names the task handoff file. If you leave out `--phase`, DIRF
+fills in the phase the started attempt is at.
 
 The handoff should contain: objective, current phase, what you completed this
 session (with file refs, not duplicated content), decisions/assumptions,
@@ -598,7 +607,7 @@ or one attempt; use the full attempt ID when a name is reused. Explicit
 completion (`dirf attempt complete --confirm`) stays a deliberate final gate.
 If the final phase declares a verify command, cross it with
 `--run "<exact command>"` so the CLI captures the exit code — typed
-`--evidence` text cannot complete a gated attempt. Final decision and
+`--evidence` text cannot complete an attempt with a verify gate. Final decision and
 artifact gates must also be satisfied, and the canonical handoff must be at
 least as fresh as the last phase write, before completion succeeds. If a
 process dies mid-checkpoint, the update journals to `.pending-progress.json`

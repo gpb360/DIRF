@@ -16,7 +16,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSyn
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { resolveGoverningArtifact, validateArtifactGraph, validatePlanDelta } from "./artifacts.js";
-import { addChangedFiles, compactProgressLists, historyEntries, mergeProgressHistory, parseCurrentHandoff, updateProgressSection } from "./handoff-update.js";
+import { OBJECTIVE_PLACEHOLDER, addChangedFiles, compactProgressLists, historyEntries, mergeProgressHistory, parseCurrentHandoff, updateProgressSection, withoutTaskHandoff } from "./handoff-update.js";
 import { normalizeScopePattern } from "./scope.js";
 import { parseSummaryCursor, SUMMARY_PAGE_SIZE, validateRequirementMappingUpdate } from "./summary-validation.js";
 // The review-json built-in check enforces the real review artifact schema —
@@ -1439,9 +1439,9 @@ export function workflowGates(slug, idOrName) {
 }
 
 // Deterministic audit derivation, recomputed from stored facts: an attempt is
-// unaudited exactly when its workflow declares gates but at least one gate
-// carries no captured verification (a CLI-run exit-0 or a passed built-in
-// check). Gateless workflows declare no verification contract and are never
+// unaudited exactly when a gate that needs captured verification (a CLI-run
+// exit-0 or a passed built-in check) carries none. Soft checks and plain
+// decisions need none. Gateless workflows declare no verification contract and are never
 // flagged. Derived on read — it cannot be edited into or out of existence.
 // Accepts an already-loaded attempt (projections hold one) or an id/name —
 // the same object-or-id contract as attemptGateState.
@@ -1456,7 +1456,7 @@ export function attemptAudit(slug, idOrAttempt) {
       const record = evidence[phase];
       return !(record?.mode === "builtin" && record.check === gate.check && record.ok === true);
     }
-    if ((gate.kind || "verify") === "decision" && !gate.verify) return false;
+    if (!gateNeedsCapture(gate)) return false;
     const record = evidence[phase];
     return !(record?.exit !== undefined && record.exit === 0);
   });
@@ -1470,6 +1470,7 @@ export function runBuiltinCheck(slug, idOrName, check) {
   const attempt = getAttempt(slug, idOrName);
   const validators = {
     "review-json": validateAttemptReviewJson,
+    "review-pass": validateAttemptReviewPass,
   };
   const validator = validators[check];
   if (!validator) throw new Error(`Unknown built-in check ${JSON.stringify(check)} — known: ${Object.keys(validators).join(", ")}`);
@@ -1497,6 +1498,15 @@ function validateAttemptReviewJson(attemptFolder) {
   } catch (error) {
     return { ok: false, output: `review.json invalid: ${error.message}` };
   }
+}
+
+// For work that nobody watches: the review must also qualify, as
+// `dirf review ready` requires. It does not ask GitHub for the latest commit.
+function validateAttemptReviewPass(attemptFolder) {
+  const result = validateAttemptReviewJson(attemptFolder);
+  if (!result.ok) return result;
+  const verdict = deriveVerdict(JSON.parse(readFileSync(join(attemptFolder, "review.json"), "utf8")));
+  return verdict === "PASS" ? result : { ok: false, output: `review.json verdict is ${verdict}; this phase needs PASS. Fix the findings and review the new commit.` };
 }
 
 // Why a phase may not be advanced past yet, or null when it can.
@@ -1555,6 +1565,23 @@ function gateRequirement(gates, records, evidence, attempt, phase, strict = fals
   }
   if (kind === "soft" && !strict) return null;
   return { kind, reason: `Phase "${phase}" is a ${kind} gate — pass --run "<command>" when advancing or completing it` };
+}
+
+// Whether completion needs a fact the CLI captured for this gate. Decision
+// gates without declared verification are pure records, and soft gates are
+// tracked only — --strict promotes them, as it does when advancing.
+export function gateNeedsCapture(gate, strict = false) {
+  const kind = gate.kind || "verify";
+  if (gate.check) return true;
+  if (kind === "soft") return strict;
+  return kind !== "decision" || Boolean(String(gate.verify || "").trim());
+}
+
+// Whether `dirf attempt complete` would refuse these gates whatever the agent
+// does next: a denied decision, or a crossed gate with no captured proof.
+export function completionRefused(gates, currentPhase) {
+  return gates.some((gate) => gate.status === "denied"
+    || (gate.phase !== currentPhase && gateNeedsCapture(gate) && gate.run_exit === null && gate.check_ok === null));
 }
 
 // All gate declarations for an attempt with their current record status,
@@ -2253,11 +2280,23 @@ function updateAttemptLifecycleLocked(slug, idOrName, action, options = {}, now 
       // the gate state through the merged attempt, not the stale one.
       const state = attemptGateState(slug, { ...attempt, evidence });
       for (const gate of state.gates) {
-        // Decision gates without declared verification are pure records — the
-        // audit derivation exempts them, and so does completion.
-        const needsCapture = gate.check || gate.kind !== "decision" || gate.verify;
-        if (needsCapture && gate.run_exit === null && gate.check_ok === null) {
-          throw new Error(`Gate "${gate.phase}" has no captured verification; typed evidence cannot complete a gated attempt. No command can re-capture a gate after the fact — this attempt cannot be completed: abandon it (dirf attempt abandon ${attempt.id} --reason "...") and start a new attempt whose gates are crossed only by a recorded run (--run) or a passed built-in check`);
+        const captured = gate.run_exit !== null || gate.check_ok !== null;
+        // A denial recorded after the phase was crossed still stands.
+        if (gate.status === "denied" && gate.kind === "decision") {
+          throw new Error(`Gate "${gate.phase}" was denied${gate.comment ? ` (${gate.comment})` : ""}, and a denied decision cannot complete. After the user accepts it, record that: dirf attempt gate ${attempt.id} "${gate.phase}" accept --comment "..."`);
+        }
+        if (gateNeedsCapture(gate, options.strict === true) && !captured) {
+          if (gate.kind === "soft") {
+            throw new Error(`Soft check "${gate.phase}" has no captured verification, and --strict asks for one. Complete without --strict to accept soft checks as tracked only`);
+          }
+          if (gate.phase === finalPhase) {
+            throw new Error(`Gate "${gate.phase}" has no captured verification; typed evidence cannot complete a gated attempt. Nothing was saved: run complete again with --run "<command>"`);
+          }
+          throw new Error(`Gate "${gate.phase}" has no captured verification; typed evidence cannot complete a gated attempt. No command can re-capture a gate after the fact — this attempt cannot be completed. If the work shipped, close it with its proof (dirf attempt close ${attempt.id} --evidence "..."). Otherwise abandon it (dirf attempt abandon ${attempt.id} --reason "...") and start a new attempt whose gates are crossed only by a recorded run (--run) or a passed built-in check`);
+        }
+        // Old attempts can hold a denial on a soft check. No command clears it.
+        if (gate.status === "denied" && !captured) {
+          throw new Error(`Gate "${gate.phase}" was denied. Close the attempt if the work shipped (dirf attempt close ${attempt.id} --evidence "..."), or abandon it`);
         }
       }
       const scopedPath = join(storeAttemptDir(slug, attempt.id), "HANDOFF.md");
@@ -3190,29 +3229,40 @@ function attemptProgressAcceptance(slug, handoffBase, update, establishedWorkIte
 // older than their current work, while an explicit attempt rejection vetoes
 // the whole checkpoint. Accepted scoped history is written before the
 // canonical handoff so the canonical view never claims an unrecorded attempt.
-export function recordProgress(slug, { message, timestamp, phase, next, files, attemptId, workItem, reviewRevision, requirementUpdate }) {
+export function recordProgress(slug, { message, timestamp, phase, next, files, decisions, attemptId, workItem, reviewRevision, requirementUpdate }) {
   if (!getProject(slug)) throw new Error(`Unknown DIRF project ${slug}`);
-  return withProgressLock(slug, () => recordProgressLocked(slug, { message, timestamp, phase, next, files, attemptId, workItem, reviewRevision, requirementUpdate }));
+  return withProgressLock(slug, () => recordProgressLocked(slug, { message, timestamp, phase, next, files, decisions, attemptId, workItem, reviewRevision, requirementUpdate }));
 }
 
-function recordProgressLocked(slug, { message, timestamp, phase, next, files, attemptId, workItem, reviewRevision, requirementUpdate }, replayTransaction = null) {
+// The phase a checkpoint belongs to when it names none. A planned attempt
+// starts with the checkpoint, so it stands at its first phase.
+function standingPhase(slug, attempt) {
+  if (!attempt.tracked) return null;
+  if (attempt.status === "planned") return attemptPhases(slug, attempt.id)[0] || null;
+  return ["in_progress", "blocked"].includes(attempt.status) ? attempt.current_phase || null : null;
+}
+
+function recordProgressLocked(slug, { message, timestamp, phase, next, files, decisions, attemptId, workItem, reviewRevision, requirementUpdate }, replayTransaction = null) {
     const attempt = progressAttempt(slug, attemptId);
     const attemptHandoff = attempt ? readAttemptHandoffFile(slug, attempt.id) : null;
-    const fallback = "# DIRF Handoff\n\n## Objective\n\n(Work in progress)\n";
+    const fallback = `# DIRF Handoff\n\n## Objective\n\n${OBJECTIVE_PLACEHOLDER}\n`;
     const canonicalBase = readHandoff(slug) || fallback;
     const recordedAttemptContext = parseCurrentHandoff(attemptHandoff || "");
     const draftUpdate = {
       message,
       timestamp: timestamp || new Date().toISOString(),
-      phase: phase || null,
+      // Without a named phase, the handoff still shows where the task stands;
+      // completion compares the two.
+      phase: phase || (attempt ? standingPhase(slug, attempt) : null),
       next,
       files: files || [],
+      ...(decisions?.length ? { decisions } : {}),
       workItem: workItem ?? recordedAttemptContext.workItem ?? null,
       reviewRevision: reviewRevision || recordedAttemptContext.reviewRevision || null,
       attemptId: attempt?.id || null,
       ...(requirementUpdate !== undefined ? { requirementUpdate } : {}),
     };
-    const attemptBase = attempt ? attemptHandoff || canonicalBase : null;
+    const attemptBase = attempt ? attemptHandoff || withoutTaskHandoff(canonicalBase) : null;
     const canonicalDecision = progressAcceptance(slug, canonicalBase, draftUpdate);
     const attemptDecision = attempt
       ? attempt.status === "abandoned" || attempt.status === "closed"
@@ -3291,8 +3341,17 @@ function recordProgressLocked(slug, { message, timestamp, phase, next, files, at
       // its step also being missing.
       canonicalProgressBase = addChangedFiles(canonicalProgressBase, files);
     }
+    // The task handoff owns a task's decisions. The project handoff names that
+    // task and points to the file, so the two never hold diverging copies.
+    const canonicalUpdate = attemptDecision?.accepted
+      ? {
+        ...update,
+        decisions: undefined,
+        taskHandoff: portable(join(storeAttemptDir(slug, attempt.id), "HANDOFF.md")),
+      }
+      : update;
     const compacted = canonicalAccepted
-      ? compactProgressLists(updateProgressSection(canonicalProgressBase, update), historyPath)
+      ? compactProgressLists(updateProgressSection(canonicalProgressBase, canonicalUpdate), historyPath)
       : { markdown: canonicalBase, archived: {} };
     const updatedHandoff = compacted.markdown;
     const updatedAttemptHandoff = attemptDecision?.accepted

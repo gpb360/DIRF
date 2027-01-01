@@ -17,7 +17,7 @@ Normal startup ends with `state active`. Follow its exact next action. Load only
 
 ## While working
 
-- `dirf attempt advance <id> --evidence "what you ran"` — one phase at a time; `--auto` stops at gates.
+- `dirf attempt advance <id>` — one phase at a time; `--auto` stops at gates. To leave a verify gate, add `--run "<command>"`, unless DIRF has a built-in check for it. Typed `--evidence` crosses it too, but that attempt can then never be completed.
 - Decision gates: `dirf attempt gate <id> <phase> accept|deny --comment "..."` — stop and ask the user; never bypass.
-- `dirf record-progress "<msg>" --attempt <id> --phase P --next "exact next action"`.
+- `dirf record-progress "<msg>" --attempt <id> --phase P --next "exact next action"`. Add `--decision "<text>"` for each decision the user settled.
 - Before ending the session: `dirf save the handoff --file h.md` with result, evidence, decisions, blockers, and exactly one next action.

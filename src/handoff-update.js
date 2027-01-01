@@ -43,6 +43,12 @@ function renderSections({ preamble, sections }) {
   return `${lines.join("\n").replace(/\n+$/, "")}\n`;
 }
 
+// The project handoff never copies a task's objective or decisions. This stands
+// in for an objective that nobody has written.
+export const OBJECTIVE_PLACEHOLDER = "(Work in progress)";
+const OBJECTIVE_POINTER = "See the task handoff below.";
+const TASK_HANDOFF_HEADING = "Task handoff";
+
 const isPlaceholder = (line) => /^(?:-\s+)?_\([^)]+\)_$/.test(line);
 
 function meaningfulLines(section) {
@@ -55,7 +61,7 @@ const bulletValues = (section) => section
   ? meaningfulLines(section).filter((line) => line.startsWith("- ")).map((line) => line.slice(2).trim())
   : [];
 
-export function updateProgressSection(handoffMarkdown, { message, timestamp, updateNumber, phase, next, files, workItem, reviewRevision, attemptId }) {
+export function updateProgressSection(handoffMarkdown, { message, timestamp, updateNumber, phase, next, files, workItem, reviewRevision, attemptId, decisions, taskHandoff }) {
   const parsed = splitSections(handoffMarkdown);
 
   if (timestamp) {
@@ -91,13 +97,54 @@ export function updateProgressSection(handoffMarkdown, { message, timestamp, upd
   const completedEntry = `- ${message}`;
   completed.content = sectionContent([...completedItems.filter((item) => item !== completedEntry), completedEntry]);
 
+  mergeDecisions(parsed.sections, decisions);
   mergeChangedFiles(parsed.sections, files);
 
   if (next) {
     ensureSection(parsed.sections, "Exact next action").content = sectionContent([next]);
   }
 
+  if (taskHandoff) {
+    const objective = findSection(parsed.sections, ["Objective"]);
+    if (objective && meaningfulLines(objective).join() === OBJECTIVE_PLACEHOLDER) {
+      objective.content = sectionContent([OBJECTIVE_POINTER]);
+    }
+    ensureSection(parsed.sections, TASK_HANDOFF_HEADING).content = sectionContent([
+      `Decisions, plan, and checks for this task: ${taskHandoff}`,
+    ]);
+  }
+
   return renderSections(parsed);
+}
+
+export const DECISIONS_HEADING = "Decisions and assumptions";
+
+// A task without its own handoff starts from the project handoff. The pointer
+// there names another task, so it must not come along.
+export function withoutTaskHandoff(handoffMarkdown) {
+  const parsed = splitSections(handoffMarkdown);
+  if (!findSection(parsed.sections, [TASK_HANDOFF_HEADING])) return handoffMarkdown;
+  parsed.sections = parsed.sections.filter((section) => section !== findSection(parsed.sections, [TASK_HANDOFF_HEADING]));
+  const objective = findSection(parsed.sections, ["Objective"]);
+  if (objective && meaningfulLines(objective).join() === OBJECTIVE_POINTER) objective.content = sectionContent([OBJECTIVE_PLACEHOLDER]);
+  return renderSections(parsed);
+}
+
+// Decisions are appended after whatever the section already holds, because
+// people also write prose and numbered lists there. A subsection such as
+// "Rejected options" keeps its own lines.
+function mergeDecisions(sections, decisions) {
+  const entries = (decisions || []).map((decision) => `- ${String(decision).replace(/\s+/g, " ").trim()}`).filter((entry) => entry !== "- ");
+  if (!entries.length) return;
+  const section = ensureSection(sections, DECISIONS_HEADING);
+  const firstSubheading = section.content.findIndex((line) => /^#{3,6}\s/.test(line));
+  const split = firstSubheading === -1 ? section.content.length : firstSubheading;
+  const subsections = section.content.slice(split);
+  const kept = section.content.slice(0, split).filter((line) => !isPlaceholder(line.trim()));
+  while (kept.length && !kept[0].trim()) kept.shift();
+  while (kept.length && !kept.at(-1).trim()) kept.pop();
+  const known = new Set(kept.map((line) => line.trim()));
+  section.content = [...sectionContent([...kept, ...new Set(entries.filter((entry) => !known.has(entry)))]), ...subsections];
 }
 
 // Touched files move to the end of Changed files, so order is recency order.

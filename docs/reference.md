@@ -154,7 +154,8 @@ Playbooks declare gates per phase. A `verify` gate needs recorded verification
 evidence; a `decision` gate needs a recorded user-owned accept; a `soft` gate
 is tracked and enforced only with `--strict`. Verify gates name either a
 built-in `check` the CLI executes itself, with no shell (the `pr-review`
-playbook gates its review phase on `review-json` schema validation), or a
+playbook gates its review phase on `review-json` schema validation; `pr-unattended`
+uses `review-pass`, which also needs a PASS verdict), or a
 command the CLI runs on demand:
 
 ```bash
@@ -165,10 +166,12 @@ dirf attempt gate <id> "<phase>" accept|deny --comment "…"  # decision gates; 
 
 A gate opens on a fact the CLI captured — a run it executed with exit code 0,
 or a passed built-in check — not on a typed claim. Legacy `--evidence "text"`
-still crosses mid-flow gates, but it can never complete a gated attempt: the
-completion error says the attempt must be abandoned and restarted. Completing
+still crosses mid-flow gates, but an attempt that crossed a verify gate this way
+can never complete. The command warns at once, and the completion error names
+both ways out: `dirf attempt close` with the proof, or abandon and restart. A
+`soft` gate without evidence blocks completion only with `--strict`. Completing
 a gated attempt also requires the canonical handoff to be at least as fresh as
-the last phase write. Attempts whose gates lack captured verification project
+the last phase write. Attempts whose verify gates lack captured verification project
 as `unaudited` in `dirf list --json` and attempt JSON. Every shipped playbook
 ends its final phase in a user-owned decision gate, so no governed attempt
 completes without a recorded human accept.
@@ -595,7 +598,10 @@ planned attempt, and `dirf record-progress "what changed" --attempt <id> --phase
 advances that attempt to the reported phase (start → in_progress, in_progress →
 advance). A checkpoint may name only the current phase or its immediate
 successor, and the current phase's gate must already be satisfied before the
-successor is recorded. A rejected checkpoint writes nothing — no progress
+successor is recorded. Without `--phase`, the handoff shows the phase the
+started attempt is at. `--decision "TEXT"`, which you can repeat, adds a settled
+decision to the task handoff; the project handoff names that file instead of
+copying it. A rejected checkpoint writes nothing — no progress
 section, no consumed update number — and an interrupted one journals to
 `.pending-progress.json` in the store, replays under the progress lock, and
 names that journal file when a replay fails. You may omit `--attempt` only when
@@ -603,7 +609,7 @@ the project has zero or one attempt; when a name is reused, pass the full
 attempt ID. Completion still requires the explicit `dirf attempt complete`
 gate. Final-phase gates are enforced too: use `--confirm`, cross a declared
 verify command with `--run "<exact command>"` so the CLI captures it (typed
-evidence cannot complete a gated attempt), and satisfy any final decision or
+evidence cannot complete an attempt with a verify gate), and satisfy any final decision or
 artifact requirement.
 
 ### Obsidian export
