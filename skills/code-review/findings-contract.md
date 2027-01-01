@@ -127,8 +127,9 @@ explain the authorized scope. This opt-in does not change the default hosted gat
 ```
 
 Paths resolve from the target checkout root. The report must stay inside that
-checkout, including symlink targets. DIRF reads the manifest from Git at the
-reviewed commit. The manifest maps suite names to ordered arrays of command
+checkout, including symlink targets. DIRF reads the manifest from Git at
+`target.base_sha`, so a pull request cannot change the checks that qualify it.
+Merge a new or changed manifest before a review relies on it. The manifest maps suite names to ordered arrays of command
 argument arrays. DIRF never executes these commands.
 
 The report must contain `commit`, an empty `workingTree`, `passed: true`, valid
@@ -140,7 +141,8 @@ incomplete evidence blocks readiness.
 
 `validate` and `render` validate artifact structure. Only `ready` reads the local
 report and verifies live GitHub state. Existing hosted checks and commit statuses
-must still pass. Review threads, clean checkout, PR head, base, and merge checks
+must still pass. Local evidence replaces hosted checks only when the commit has
+no check runs and no workflow runs; skipped or waiting runs block readiness. Review threads, clean checkout, PR head, base, and merge checks
 remain required. Readiness names selected and excluded suites. A passing local
 review does not authorize deployment, database migrations, or omitted suites.
 

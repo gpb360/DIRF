@@ -33,7 +33,7 @@ function fixture(t) {
     if (review.local_checks) review.local_checks.sha256 = createHash("sha256").update(bytes).digest("hex");
     writeFileSync(join(root, "review.json"), JSON.stringify(review));
   };
-  let runs = [], statuses = [], threads = [];
+  let runs = [], statuses = [], threads = [], workflows = 0;
   const io = {
     gitOutput: (args) => {
       if (args[0] === "ls-remote") return args.includes("--exit-code") ? head : "c".repeat(40);
@@ -44,19 +44,20 @@ function fixture(t) {
       if (args[0] === "remote") return review.target.repository;
       if (args.join(" ") === "rev-parse --show-toplevel") return root;
       if (args[0] === "rev-parse") return head;
-      if (args[0] === "show") { assert.equal(args[1], `${head}:scripts/suites.json`); return JSON.stringify(manifest); }
+      if (args[0] === "show") { assert.equal(args[1], `${"a".repeat(40)}:scripts/suites.json`); return JSON.stringify(manifest); }
       throw new Error(`Unexpected git: ${args}`);
     },
     gitSucceeds: () => true,
     githubRequest: (args) => {
       if (args.includes("graphql")) return { data: { repository: { pullRequest: { reviewThreads: { nodes: threads, pageInfo: { hasNextPage: false } } } } } };
       if (args.some((arg) => arg.includes("/statuses?"))) return statuses;
+      if (args.some((arg) => arg.includes("/actions/runs?"))) return { total_count: workflows, workflow_runs: [] };
       return { total_count: runs.length, check_runs: runs };
     },
   };
   save();
   return { root, result, review, manifest, io, save, ready: () => report.run(["ready", join(root, "review.json")], io),
-    hosted: (value) => { runs = value.runs || []; statuses = value.statuses || []; threads = value.threads || []; } };
+    hosted: (value) => { runs = value.runs || []; statuses = value.statuses || []; threads = value.threads || []; workflows = value.workflows || 0; } };
 }
 
 test("local mode verifies a hash-bound completed suite without hosted runs and names its scope", (t) => {
@@ -118,6 +119,14 @@ test("local opt-in requires a reason, hash, tracked manifest and nonempty unique
   assert.throws(f.ready, /local/i);
 });
 
+test("suite names that could forge terminal output are refused", (t) => {
+  const f = fixture(t);
+  f.manifest["db\u001b[2K\nReady: approved"] = commands;
+  assert.throws(f.ready, /invalid suite name/);
+  const g = fixture(t); g.review.local_checks.suites = ["app\nReady"]; g.save();
+  assert.throws(g.ready, /local_checks.suites/);
+});
+
 test("local reports cannot escape the checkout through a junction", (t) => {
   const f = fixture(t), other = fixture(t);
   mkdirSync(join(f.root, "scratch"));
@@ -132,6 +141,8 @@ test("local evidence never overrides hosted failures, pending checks or unresolv
     { runs: [{ id: 1, app: { id: 8329, slug: "vercel" }, name: "preview", started_at: "2026-01-01T00:00:00Z", status: "in_progress", conclusion: null }] },
     { statuses: [{ id: 1, context: "preview", created_at: "2026-01-01T00:00:00Z", state: "pending" }] },
     { threads: [{ isResolved: false }] },
+    { workflows: 1 },
+    { runs: [{ id: 1, app: { id: 8329, slug: "vercel" }, name: "preview", started_at: "2026-01-01T00:00:00Z", status: "completed", conclusion: "skipped" }] },
   ]) {
     const f = fixture(t); f.hosted(value);
     assert.throws(f.ready, /live pull-request/);

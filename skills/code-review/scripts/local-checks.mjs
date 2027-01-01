@@ -4,6 +4,8 @@ import { isAbsolute, relative, resolve, win32 } from "node:path";
 
 const object = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const text = (value) => typeof value === "string" && value.trim().length > 0;
+// Names are printed in the Ready message, so control characters and prose must not pass.
+const suiteName = (value) => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(value);
 const relativeFile = (value) => text(value) && !isAbsolute(value) && !win32.isAbsolute(value)
   && !value.replaceAll("\\", "/").split("/").includes("..");
 
@@ -15,8 +17,8 @@ export function validateLocalChecks(config, schemaVersion) {
   }
   if (!/^[a-f0-9]{64}$/i.test(config.sha256 || "")) errors.push("local_checks.sha256 must be a SHA-256 report hash");
   if (!text(config.reason)) errors.push("local_checks.reason must explain the authorized local validation scope");
-  if (!Array.isArray(config.suites) || !config.suites.length || config.suites.some((suite) => !text(suite))
-    || new Set(config.suites).size !== config.suites.length) errors.push("local_checks.suites must select nonempty unique suite names");
+  if (!Array.isArray(config.suites) || !config.suites.length || config.suites.some((suite) => !suiteName(suite))
+    || new Set(config.suites).size !== config.suites.length) errors.push("local_checks.suites must select unique suite names of letters, digits, and . _ : - (64 characters at most)");
   return errors;
 }
 
@@ -42,9 +44,10 @@ export function verifyLocalChecks(review, gitOutput) {
     if (report.commit !== review.target.head_sha || report.workingTree !== "" || report.passed !== true
       || !Number.isFinite(started) || !Number.isFinite(completed) || completed < started || completed > Date.now()
       || !Array.isArray(report.suites)) throw new Error("Local report must be complete, passing, and clean at the reviewed commit.");
-    // Pin expectations to tracked bytes at the reviewed revision, never a mutable working copy.
-    const manifest = JSON.parse(gitOutput(["show", `${review.target.head_sha}:${config.manifest.replaceAll("\\", "/")}`]));
-    if (!object(manifest)) throw new Error("Local suite manifest must be an object tracked at the reviewed commit.");
+    // Read the base commit: a pull request must not define the checks that qualify it.
+    const manifest = JSON.parse(gitOutput(["show", `${review.target.base_sha}:${config.manifest.replaceAll("\\", "/")}`]));
+    if (!object(manifest)) throw new Error("Local suite manifest must be an object tracked at the review base.");
+    if (!Object.keys(manifest).every(suiteName)) throw new Error("Local suite manifest contains an invalid suite name.");
     if (report.suites.length !== config.suites.length
       || new Set(report.suites.map((suite) => suite?.name)).size !== config.suites.length) {
       throw new Error("Local report must contain exactly the selected suites, without duplicates.");

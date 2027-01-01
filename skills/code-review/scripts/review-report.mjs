@@ -556,7 +556,12 @@ function readAllCheckRuns({ hostname, repository, remoteHead, request, allowEmpt
     if (!Number.isInteger(checks?.total_count) || checks.total_count < 0 || !pageRuns) {
       throw new Error("DIRF could not verify that all live pull-request checks passed.");
     }
-    if (allowEmpty && page === 1 && checks.total_count === 0 && pageRuns.length === 0) return [];
+    if (allowEmpty && page === 1 && checks.total_count === 0 && pageRuns.length === 0) {
+      // A run that waits for approval or has not started has no check runs yet.
+      const workflows = request(["--hostname", hostname, `repos/${repository}/actions/runs?head_sha=${remoteHead}&per_page=1`], "DIRF could not read live workflow runs from GitHub.");
+      if (workflows?.total_count !== 0) throw new Error("DIRF could not verify that all live pull-request checks passed.");
+      return [];
+    }
     if (expectedTotal === null) expectedTotal = checks.total_count;
     if (checks.total_count !== expectedTotal || pageRuns.length === 0 || runs.length + pageRuns.length > expectedTotal) {
       throw new Error("DIRF could not verify that all live pull-request checks passed.");
@@ -758,7 +763,7 @@ function allRequiredCheckRunsPassed({ runs, hostname, repository, remoteHead, re
     if (run.status !== "completed" || run.conclusion !== "success") return false;
     requiredSuccesses += 1;
   }
-  return requiredSuccesses > 0 || allowEmpty;
+  return requiredSuccesses > 0 || (allowEmpty && runs.length === 0);
 }
 
 function gitRun(args) {

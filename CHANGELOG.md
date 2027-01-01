@@ -11,7 +11,7 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
 - **Local validation evidence** — a version 2 review can add `local_checks` so
   that `dirf review ready` accepts a pull request with no hosted checks. DIRF
   reads the named test report and compares its SHA-256, commit, and commands with
-  the suite manifest at the reviewed commit. It never runs the commands. Hosted
+  the suite manifest at the review base. It never runs the commands. Hosted
   checks that exist must still pass. Reviews without `local_checks` keep the
   hosted gate.
 - **Attempt edit scope** — `dirf attempt scope <id> --paths "PATTERN,..."`
