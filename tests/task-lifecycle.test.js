@@ -78,12 +78,14 @@ test("typed evidence on a verify gate warns at once and names both ways out", ()
   const p = project();
   const path = join(p.projectDir, "attempts", p.id, "workflow.json");
   const plan = JSON.parse(readFileSync(path, "utf8"));
-  plan.workflow = { ...plan.workflow, phases: ["build", "approve"], gates: { build: { kind: "verify" } } };
+  plan.workflow = { ...plan.workflow, phases: ["build", "approve"], gates: { build: { kind: "verify" }, approve: { kind: "decision" } } };
   writeFileSync(path, JSON.stringify(plan));
   p.ok("attempt", "start", p.id);
   const crossed = p.run("attempt", "advance", p.id, "--evidence", "npm test passed");
   assert.ok(crossed.ok);
   assert.match(crossed.err, /"build" was crossed with typed --evidence[\s\S]*--run[\s\S]*dirf attempt close/);
+  p.ok("attempt", "gate", p.id, "approve", "accept");
+  assert.doesNotMatch(p.ok("state", "active"), /attempt complete/, "no hint to run a command that must fail");
   const refused = p.run("attempt", "complete", p.id, "--confirm");
   assert.match(refused.err, /dirf attempt close [\s\S]*dirf attempt abandon/);
 });
@@ -142,9 +144,45 @@ test("a decision the user takes back stops completion until it is accepted again
   p.ok("attempt", "complete", p.id, "--confirm");
 });
 
-test("unattended pull request work cannot finish without a valid review", () => {
-  const { gates } = JSON.parse(readFileSync(join(process.cwd(), "registry", "playbooks.json"), "utf8"))["pr-unattended"].workflow;
-  assert.deepEqual(gates["check readiness on the latest commit"], { kind: "verify", check: "review-json" });
+test("unattended pull request work cannot finish without a review that passes", () => {
+  const p = project("fix the export crash, full stop");
+  const plan = JSON.parse(p.attemptFile("workflow.json"));
+  assert.equal(plan.playbook, "pr-unattended");
+  assert.match(p.attemptFile("README.md"), /`review\.json` beside this file/);
+  p.ok("resume", p.id);
+  for (let i = 0; i < 6; i += 1) p.ok("attempt", "advance", p.id);
+  assert.equal(JSON.parse(p.attemptFile("attempt.json")).current_phase, "check readiness on the latest commit");
+  assert.match(p.run("attempt", "advance", p.id).err, /review\.json not found/);
+  const review = {
+    schema_version: 2,
+    target: { repository: "https://github.com/o/r", pr_number: 1, base_sha: "a".repeat(40), head_sha: "b".repeat(40), mode: "full" },
+    walkthrough: [{ area: "export", summary: "Fixed the crash.", files: ["a.js"] }],
+    axes: Object.fromEntries(["spec", "correctness", "concurrency", "security", "data", "frontend", "testing", "standards"].map((axis) => [axis, { status: "checked", evidence: "read the change" }])),
+    confidence: { quality: 95, evidence: 95 }, findings: [],
+    verification: [{ command: "node --test", status: "passed", result: "all pass" }],
+    limitations: [], completion: { review_complete: true, required_checks: "failed", unresolved_threads: 0 },
+  };
+  const path = join(p.projectDir, "attempts", p.id, "review.json");
+  writeFileSync(path, JSON.stringify(review));
+  assert.match(p.run("attempt", "advance", p.id).err, /this phase needs PASS/);
+  writeFileSync(path, JSON.stringify({ ...review, completion: { ...review.completion, required_checks: "passed" } }));
+  p.ok("attempt", "advance", p.id);
+});
+
+test("an old denial on a soft check still stops completion", () => {
+  const p = withStages(["plan", "approve"], { plan: { kind: "soft" } });
+  p.ok("attempt", "advance", p.id);
+  const path = join(p.projectDir, "attempts", p.id, "attempt.json");
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), gates: { plan: { status: "denied", comment: "no" } } }));
+  p.ok("record-progress", "Done", "--attempt", p.id, "--next", "Complete");
+  assert.match(p.run("attempt", "complete", p.id, "--confirm").err, /"plan" was denied/);
+});
+
+test("an idle checkout does not offer a saved attempt whose handoff says complete", () => {
+  const p = project();
+  const path = join(p.projectDir, "attempts", p.id, "HANDOFF.md");
+  writeFileSync(path, `${readFileSync(path, "utf8")}\n## Status: Complete.\n`);
+  assert.doesNotMatch(p.ok("state", "active"), /Saved but not started/);
 });
 
 test("a saved attempt says how to start it, from the build and from an idle checkout", () => {

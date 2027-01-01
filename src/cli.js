@@ -36,7 +36,7 @@ import { installationDiagnostics } from "./doctor.js";
 import { buildFlow, findCapabilityGaps, reconcile } from "./flow.js";
 import { graphLines, renderFolderHtml, resolveGraph } from "./folders.js";
 import { createAttempt, findAttempt, listAttempts, loadProjectConfig, projectRoot, repositoryIdentity, setupProject } from "./project.js";
-import { resolveReviewProject, recordReviewRound, recordedReviewEntries, resetReviewRounds, assertReviewRoundRecorded, resolveProject, resolveProjectReference, listProjects, registerProject, linkCheckout, readHandoff, writeHandoff, listAttempts as listAttemptsState, getAttempt as getAttemptState, storeHome, storeProjectDir, importHandoff, migrateCleanup, appendObservation, listObservations, promoteObservation, startTrackingAttempt, updateAttemptLifecycle, attemptPhases, attemptContextState, attemptContextStates, projectHandoffContextState, attemptGateState, checkoutOwners, pendingGates, gateIsPending, recordedEvidence, autoAdvance, readSettings, writeSettings, linkAttemptWorktree, claimAttemptCheckout, inspectProjectWorktrees, archiveWorktree, remindArchivedWorktree, removeArchivedWorktree, portfolioSnapshot, setProjectStatus, attemptNextAction, projectWorkSnapshot, observeAttempt, bindExecutionAuthority, syncAttemptFromHandoff, recordProgress, listAttemptArtifacts, recordAttemptArtifact, acceptAttemptArtifact, governingAttemptArtifact, readAttemptSkillBindings, writeAttemptSkillBindings, saveSharedFiles, workflowGates, gateNeedsCapture, effectiveAttemptStatus, attemptAudit, runBuiltinCheck, attemptSummary, deriveSlug, checkoutSummary, gitLocation, setAttemptScope } from "./state.js";
+import { resolveReviewProject, recordReviewRound, recordedReviewEntries, resetReviewRounds, assertReviewRoundRecorded, resolveProject, resolveProjectReference, listProjects, registerProject, linkCheckout, readHandoff, writeHandoff, listAttempts as listAttemptsState, getAttempt as getAttemptState, storeHome, storeProjectDir, importHandoff, migrateCleanup, appendObservation, listObservations, promoteObservation, startTrackingAttempt, updateAttemptLifecycle, attemptPhases, attemptContextState, attemptContextStates, projectHandoffContextState, attemptGateState, checkoutOwners, pendingGates, gateIsPending, recordedEvidence, autoAdvance, readSettings, writeSettings, linkAttemptWorktree, claimAttemptCheckout, inspectProjectWorktrees, archiveWorktree, remindArchivedWorktree, removeArchivedWorktree, portfolioSnapshot, setProjectStatus, attemptNextAction, projectWorkSnapshot, observeAttempt, bindExecutionAuthority, syncAttemptFromHandoff, recordProgress, listAttemptArtifacts, recordAttemptArtifact, acceptAttemptArtifact, governingAttemptArtifact, readAttemptSkillBindings, writeAttemptSkillBindings, saveSharedFiles, workflowGates, gateNeedsCapture, completionRefused, handoffHasCompletionEvidence, readAttemptHandoffFile, attemptAudit, runBuiltinCheck, attemptSummary, deriveSlug, checkoutSummary, gitLocation, setAttemptScope } from "./state.js";
 import { ARTIFACT_TYPES, explainGoverningArtifact } from "./artifacts.js";
 import { exportGraphify, exportObsidian } from "./exports.js";
 import {
@@ -505,6 +505,7 @@ function cmdCreate(args) {
   const attempt = createAttempt(target, args.name);
   savePlan(plan, attempt, target);
   console.log(`Attempt saved: ${attempt.id}`);
+  console.log(startHint(attempt, target));
   console.log(`Routed to playbook: ${plan.playbook} (score ${plan.score})`);
   const installed = (plan.agents || []).filter((agent) => agent.status === "installed");
   const fallback = (plan.agents || []).filter((agent) => agent.status === "fallback");
@@ -1419,7 +1420,7 @@ function startupDetailLines(result) {
   const lines = [];
   if (page.total) {
     lines.push(`Unresolved work: ${page.items.length} of ${page.total} shown, ${page.omitted} omitted.`);
-    lines.push(...page.items.map(row => `  ${row.kind}: ${row.attempt_id}${row.requirement_id ? ` ${row.requirement_id}` : ""}${row.kind === "decision" && row.phase ? ` "${row.phase}"` : ""}${row.idle_days != null ? ` · idle ${row.idle_days}d` : ""} (see ${row.detail_ref.path})`));
+    lines.push(...page.items.map(row => `  ${row.kind}: ${row.attempt_id}${row.requirement_id ? ` ${row.requirement_id}` : ""}${row.kind === "decision" && row.phase ? ` "${row.phase.slice(0, 80)}"` : ""}${row.idle_days != null ? ` · idle ${row.idle_days}d` : ""} (see ${row.detail_ref.path})`));
     if (page.next_cursor) lines.push(`More: dirf state active --path ${shellLiteral(result.checkout)} --unresolved-work-cursor ${page.next_cursor} --json`);
   }
   // A requirement mapping is optional. Without one there is nothing to verify
@@ -1506,13 +1507,13 @@ function cmdStateGuard(args) {
 function phaseProgress(slug, attempt) {
   let state;
   // The summary already warns about a workflow or artifact it cannot read.
-  try { state = attemptGateState(slug, attempt); } catch { return { phase_accepted: false, last_phase: false, has_denied_gate: false }; }
+  try { state = attemptGateState(slug, attempt); } catch { return { phase_accepted: false, last_phase: false, completion_refused: false }; }
   const { phases, gates } = state;
   const gate = gates.find((item) => item.phase === attempt.current_phase);
   return {
     phase_accepted: gate?.kind === "decision" && gate.status === "accepted",
     last_phase: Boolean(phases.length) && attempt.current_phase === phases.at(-1),
-    has_denied_gate: gates.some((item) => item.status === "denied"),
+    completion_refused: completionRefused(gates, attempt.current_phase),
   };
 }
 
@@ -1628,14 +1629,14 @@ function cmdStateActive(args) {
       console.log(`Next: ${MERGED_REVIEW_NEXT}`);
     } else {
       console.log(`Next: ${active.next_action || "continue the current stage"}`);
-      if (active.phase_accepted && active.last_phase && !active.has_denied_gate) console.log(`When the work is done, record progress once more, then run: dirf attempt complete ${active.id} --confirm`);
+      if (active.phase_accepted && active.last_phase && !active.completion_refused) console.log(`When the work is done, record progress once more, then run: dirf attempt complete ${active.id} --confirm`);
     }
   } else if (result.state === "conflict") {
     console.log(`DIRF conflict: ${attempts.map(({ id }) => id).join(", ")}`);
     for (const line of startupDetailLines(result)) console.log(line);
   } else {
     console.log("DIRF idle: available for new work; no in-progress attempt is bound to this checkout.");
-    const planned = projectAttempts.filter((attempt) => attempt.tracked && attempt.status === "planned" && effectiveAttemptStatus(project.slug, attempt).status === "planned");
+    const planned = projectAttempts.filter((attempt) => attempt.tracked && attempt.status === "planned" && !handoffHasCompletionEvidence(readAttemptHandoffFile(project.slug, attempt.id) || ""));
     if (planned.length) {
       // Attempts are listed oldest first; show the newest few, newest first.
       const shown = planned.slice(-3).reverse();

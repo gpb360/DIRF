@@ -190,8 +190,8 @@ without a task ID use the canonical handoff freshness check. Legacy `--evidence 
 for in-flight attempts, but an attempt that crossed a verify gate this way can
 never complete. The command warns at once, and the error names both ways out:
 close the attempt with its proof if the work shipped, or abandon it and start
-again. Such attempts project as `unaudited`. A soft gate never blocks
-completion, with or without evidence, unless you pass `--strict`. Every
+again. Such attempts project as `unaudited`. A soft gate
+without captured evidence blocks completion only with `--strict`. Every
 shipped playbook ends its final phase in a user-owned decision gate, so a
 gated attempt cannot complete without a recorded human accept.
 

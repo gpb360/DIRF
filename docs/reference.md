@@ -154,7 +154,8 @@ Playbooks declare gates per phase. A `verify` gate needs recorded verification
 evidence; a `decision` gate needs a recorded user-owned accept; a `soft` gate
 is tracked and enforced only with `--strict`. Verify gates name either a
 built-in `check` the CLI executes itself, with no shell (the `pr-review`
-playbook gates its review phase on `review-json` schema validation), or a
+playbook gates its review phase on `review-json` schema validation; `pr-unattended`
+uses `review-pass`, which also needs a PASS verdict), or a
 command the CLI runs on demand:
 
 ```bash
@@ -168,9 +169,9 @@ or a passed built-in check — not on a typed claim. Legacy `--evidence "text"`
 still crosses mid-flow gates, but an attempt that crossed a verify gate this way
 can never complete. The command warns at once, and the completion error names
 both ways out: `dirf attempt close` with the proof, or abandon and restart. A
-`soft` gate never blocks completion unless you pass `--strict`. Completing
+`soft` gate without evidence blocks completion only with `--strict`. Completing
 a gated attempt also requires the canonical handoff to be at least as fresh as
-the last phase write. Attempts whose gates lack captured verification project
+the last phase write. Attempts whose verify gates lack captured verification project
 as `unaudited` in `dirf list --json` and attempt JSON. Every shipped playbook
 ends its final phase in a user-owned decision gate, so no governed attempt
 completes without a recorded human accept.

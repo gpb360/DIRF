@@ -146,7 +146,7 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   topics in `policy/`: pull requests, writing, delegation, findings, models,
   interface, planning, and compaction. `policy.md` says when to read each one,
   and the attempt README names the topics that the task needs. A bug fix reads
-  about 37% less before its first edit. See ADR 0008.
+  about a third less before its first edit. See ADR 0008.
 - **`dirf review ready` checks file coverage** — for an open PR, readiness now
   compares the review walkthrough with Git's list of changed files
   (`git diff --name-only <base>...<head>`). It refuses a review that leaves a
@@ -191,13 +191,15 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   tracked. So a Grill With Docs plan could not be marked complete without an
   unrelated command run at each stage. Soft checks no longer block completion or
   mark the attempt `unaudited`; `--strict` still asks for them. Instead,
-  `pr-unattended` now needs a valid `review.json` before its readiness stage ends.
+  `pr-unattended` now needs a `review.json` with a PASS verdict before its
+  readiness stage ends. Attempts saved before this change keep the gates they
+  were saved with, so for them the accept at the last stage is the only check.
 - **Completion says what is wrong** — completion now refuses a decision that was
   denied after its stage was crossed. When typed `--evidence` crosses a verify
   gate, the command warns at once. The completion error says when `--run` or
   dropping `--strict` is enough, and names `dirf attempt close` for work that
   shipped.
-- **Handing a task to the next agent** — `dirf build` prints the command that
+- **Handing a task to the next agent** — `dirf build`, `plan`, and `create` print the command that
   starts the attempt, and an idle `dirf state active` lists attempts that are
   saved but not started. For a started task it prints the workflow and handoff
   paths, and says when the last stage is accepted. It explains a missing

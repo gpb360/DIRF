@@ -1470,6 +1470,7 @@ export function runBuiltinCheck(slug, idOrName, check) {
   const attempt = getAttempt(slug, idOrName);
   const validators = {
     "review-json": validateAttemptReviewJson,
+    "review-pass": validateAttemptReviewPass,
   };
   const validator = validators[check];
   if (!validator) throw new Error(`Unknown built-in check ${JSON.stringify(check)} — known: ${Object.keys(validators).join(", ")}`);
@@ -1497,6 +1498,15 @@ function validateAttemptReviewJson(attemptFolder) {
   } catch (error) {
     return { ok: false, output: `review.json invalid: ${error.message}` };
   }
+}
+
+// For work that nobody watches: the review must also qualify, as
+// `dirf review ready` requires. It does not ask GitHub for the latest commit.
+function validateAttemptReviewPass(attemptFolder) {
+  const result = validateAttemptReviewJson(attemptFolder);
+  if (!result.ok) return result;
+  const verdict = deriveVerdict(JSON.parse(readFileSync(join(attemptFolder, "review.json"), "utf8")));
+  return verdict === "PASS" ? result : { ok: false, output: `review.json verdict is ${verdict}; this phase needs PASS. Fix the findings and review the new commit.` };
 }
 
 // Why a phase may not be advanced past yet, or null when it can.
@@ -1565,6 +1575,13 @@ export function gateNeedsCapture(gate, strict = false) {
   if (gate.check) return true;
   if (kind === "soft") return strict;
   return kind !== "decision" || Boolean(String(gate.verify || "").trim());
+}
+
+// Whether `dirf attempt complete` would refuse these gates whatever the agent
+// does next: a denied decision, or a crossed gate with no captured proof.
+export function completionRefused(gates, currentPhase) {
+  return gates.some((gate) => gate.status === "denied"
+    || (gate.phase !== currentPhase && gateNeedsCapture(gate) && gate.run_exit === null && gate.check_ok === null));
 }
 
 // All gate declarations for an attempt with their current record status,

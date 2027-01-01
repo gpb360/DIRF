@@ -2714,7 +2714,7 @@
         },
         "check readiness on the latest commit": {
           "kind": "verify",
-          "check": "review-json"
+          "check": "review-pass"
         },
         "hand off the ready PR or merge it": {
           "kind": "decision"
