@@ -186,6 +186,10 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   fails, no reviewer starts; the check output goes to the commit's author.
 
 ### Fixed
+- **`dirf host setup` installs the skill where your host reads it** — without
+  `--skill-dir`, the skill always went to `~/.zcode/skills`, even on a machine
+  without ZCode. It now goes to each host that exists: `~/.claude/skills`,
+  `~/.zcode/skills`, and `~/.agents/skills` for Codex or when none exists.
 - **A finished plan can be completed** — `dirf attempt complete` refused any
   attempt whose soft checks had no recorded run, although soft checks are only
   tracked. So a Grill With Docs plan could not be marked complete without an
