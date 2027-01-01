@@ -54,7 +54,7 @@ function workflowGatePresentation(workflow = {}) {
     phases,
     verification,
     rules: Object.keys(workflow.gates || {}).length
-      ? "Gate rules: advancing past a verify phase requires recorded evidence that DIRF captures itself with --run (typed evidence crosses the phase, but the attempt can then not be completed); past a decision phase, a recorded accept (user-owned) plus any declared verification evidence; soft phases are tracked only."
+      ? "Gate rules: advancing past a verify phase requires recorded evidence that DIRF captures itself, with --run or a built-in check (typed evidence crosses the phase, but the attempt can then not be completed); past a decision phase, a recorded accept (user-owned) plus any declared verification evidence; soft phases are tracked only."
       : "",
   };
 }
@@ -135,7 +135,7 @@ function progressLines(workflow) {
     "",
     `- **Start:** \`dirf resume ${id}\`. Until then, \`dirf state active\` is idle. Use the same id below.`,
     "- **After each step:** `dirf record-progress \"<what changed>\" --attempt <id> --next \"<exact next action>\"`, plus `--decision \"<text>\"` for each decision the user settled.",
-    `- **Next phase:** \`dirf attempt advance <id>\`${gates.some((gate) => gate && gate.kind !== "decision" && gate.kind !== "soft") ? ", with `--run \"<command>\"` to leave a verify phase" : ""}.`,
+    `- **Next phase:** \`dirf attempt advance <id>\`${gates.some((gate) => gate && gate.kind !== "decision" && gate.kind !== "soft") ? ", with `--run \"<command>\"` to leave a verify phase that has no built-in check" : ""}.`,
     ...(gates.some((gate) => gate?.kind === "decision") ? ["- **Decision gate:** after the user answers, `dirf attempt gate <id> \"<phase>\" accept --comment \"<their answer>\"`."] : []),
     "- **Finish:** record progress once more, then `dirf attempt complete <id> --confirm`.",
   ];

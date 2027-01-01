@@ -2713,7 +2713,8 @@
           "kind": "soft"
         },
         "check readiness on the latest commit": {
-          "kind": "soft"
+          "kind": "verify",
+          "check": "review-json"
         },
         "hand off the ready PR or merge it": {
           "kind": "decision"

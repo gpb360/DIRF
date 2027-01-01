@@ -4,11 +4,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { updateProgressSection } from "../src/handoff-update.js";
 
+const INITIALIZE = { jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "test", version: "1" } } };
 const CLI = join(process.cwd(), "src", "cli.js");
 
 function project(task = "grill with docs: let people share a note") {
@@ -33,7 +34,8 @@ function project(task = "grill with docs: let people share a note") {
   const projectDir = join(env.DIRF_HOME, "projects", slug);
   const [id] = readdirSync(join(projectDir, "attempts"));
   const read = (...path) => readFileSync(join(projectDir, ...path), "utf8");
-  return { run, ok, build, id, projectDir, read, attemptFile: (name) => read("attempts", id, name) };
+  const mcp = (request) => spawnSync(process.execPath, [join(process.cwd(), "src", "mcp.js")], { cwd: root, encoding: "utf8", timeout: 30000, env, input: [INITIALIZE, request].map((line) => `${JSON.stringify(line)}\n`).join("") });
+  return { run, ok, mcp, build, id, base, root, env, projectDir, read, attemptFile: (name) => read("attempts", id, name) };
 }
 
 function reachLastPhase({ ok, id }) {
@@ -51,6 +53,8 @@ test("a Grill With Docs plan completes without a recorded run on its soft checks
   p.ok("attempt", "complete", p.id, "--confirm");
   const attempt = JSON.parse(p.attemptFile("attempt.json"));
   assert.equal(attempt.status, "done");
+  const [listed] = JSON.parse(p.ok("list", "--json"));
+  assert.equal(listed.unaudited, false, "soft checks do not mark a normal finish as suspect");
 });
 
 test("typed notes on soft checks do not block completion, and --strict still asks for a run", () => {
@@ -66,7 +70,7 @@ test("typed notes on soft checks do not block completion, and --strict still ask
   p.ok("record-progress", "Plan settled", "--attempt", p.id, "--next", "Complete");
   const strict = p.run("attempt", "complete", p.id, "--confirm", "--strict");
   assert.equal(strict.ok, false);
-  assert.match(strict.err, /no captured verification/);
+  assert.match(strict.err, /no captured verification, and --strict asks for one/);
   p.ok("attempt", "complete", p.id, "--confirm");
 });
 
@@ -82,6 +86,65 @@ test("typed evidence on a verify gate warns at once and names both ways out", ()
   assert.match(crossed.err, /"build" was crossed with typed --evidence[\s\S]*--run[\s\S]*dirf attempt close/);
   const refused = p.run("attempt", "complete", p.id, "--confirm");
   assert.match(refused.err, /dirf attempt close [\s\S]*dirf attempt abandon/);
+});
+
+// A plan whose stages are replaced, for gates that Grill With Docs lacks.
+function withStages(phases, gates) {
+  const p = project();
+  const path = join(p.projectDir, "attempts", p.id, "workflow.json");
+  const plan = JSON.parse(readFileSync(path, "utf8"));
+  plan.workflow = { ...plan.workflow, phases, gates };
+  writeFileSync(path, JSON.stringify(plan));
+  p.ok("attempt", "start", p.id);
+  return p;
+}
+
+test("the typed-evidence warning follows what happened, not what was asked", () => {
+  const warning = /can no longer be completed/;
+  const json = withStages(["build", "approve"], { build: { kind: "verify" } });
+  const crossed = json.run("attempt", "advance", json.id, "--evidence", "typed", "--json");
+  assert.match(crossed.err, warning, "JSON callers are warned on stderr");
+  assert.equal(JSON.parse(crossed.out).current_phase, "approve");
+  const auto = withStages(["build", "approve"], { build: { kind: "verify" } });
+  assert.match(auto.run("attempt", "advance", auto.id, "--auto", "--evidence", "typed").err, warning);
+  const stopped = withStages(["build", "approve"], { build: { kind: "verify", verify: "npm test" } });
+  const held = stopped.run("attempt", "advance", stopped.id, "--auto", "--evidence", "something else");
+  assert.match(held.out, /stopped at gate "build"/);
+  assert.doesNotMatch(held.err, warning, "nothing was crossed");
+});
+
+test("typed evidence on the final verify gate can be replaced by a run", () => {
+  const p = withStages(["build"], { build: { kind: "verify" } });
+  p.ok("record-progress", "Built", "--attempt", p.id, "--next", "Complete");
+  const typed = p.run("attempt", "complete", p.id, "--confirm", "--evidence", "typed");
+  assert.match(typed.err, /Nothing was saved: run complete again with --run/);
+  p.ok("attempt", "complete", p.id, "--confirm", "--run", "node --version");
+});
+
+test("a built-in check still needs its own record before completion", () => {
+  const p = withStages(["review", "approve"], { review: { kind: "verify", check: "review-json" } });
+  const path = join(p.projectDir, "attempts", p.id, "attempt.json");
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), current_phase: "approve" }));
+  p.ok("record-progress", "Reviewed", "--attempt", p.id, "--next", "Complete");
+  assert.match(p.run("attempt", "complete", p.id, "--confirm").err, /"review" has no captured verification/);
+});
+
+test("a decision the user takes back stops completion until it is accepted again", () => {
+  const p = project();
+  reachLastPhase(p);
+  p.ok("attempt", "gate", p.id, "confirm shared understanding", "deny", "--comment", "redo it");
+  p.ok("record-progress", "Plan settled", "--attempt", p.id, "--next", "Ask again");
+  assert.doesNotMatch(p.ok("state", "active"), /attempt complete/);
+  const refused = p.run("attempt", "complete", p.id, "--confirm");
+  assert.match(refused.err, /"confirm shared understanding" was denied \(redo it\)[\s\S]*dirf attempt gate/);
+  p.ok("attempt", "gate", p.id, "confirm shared understanding", "accept");
+  p.ok("record-progress", "Agreed again", "--attempt", p.id, "--next", "Complete");
+  p.ok("attempt", "complete", p.id, "--confirm");
+});
+
+test("unattended pull request work cannot finish without a valid review", () => {
+  const { gates } = JSON.parse(readFileSync(join(process.cwd(), "registry", "playbooks.json"), "utf8"))["pr-unattended"].workflow;
+  assert.deepEqual(gates["check readiness on the latest commit"], { kind: "verify", check: "review-json" });
 });
 
 test("a saved attempt says how to start it, from the build and from an idle checkout", () => {
@@ -112,7 +175,7 @@ test("state active names the files to read and says when the last stage is accep
   reachLastPhase(other);
   const settled = other.ok("state", "active");
   assert.match(settled, /^Stage: define verification gates \(accepted, last stage\)$/m);
-  assert.match(settled, new RegExp(`When the work is done: dirf attempt complete ${other.id} --confirm`));
+  assert.match(settled, new RegExp(`When the work is done, record progress once more, then run: dirf attempt complete ${other.id} --confirm`));
   // The JSON contract keeps the warning code.
   assert.ok(JSON.parse(other.ok("state", "active", "--json")).warnings.some(({ code }) => code === "mapping_missing"));
 });
@@ -129,11 +192,54 @@ test("decisions reach the task handoff, and the project handoff points to them",
   const shared = p.ok("show", "me", "the", "handoff");
   assert.match(shared, /## Task handoff\n\nDecisions, plan, and checks for this task: .*HANDOFF\.md/);
   assert.doesNotMatch(shared, /\(Work in progress\)|A shared note is a file/);
-  assert.equal(p.run("record-progress", "x", "--decision").ok, false);
+  for (const empty of [[], [""], ["--next"]]) assert.equal(p.run("record-progress", "x", "--decision", ...empty).ok, false);
+});
+
+test("the MCP tool records decisions too", () => {
+  const p = project();
+  p.ok("resume", p.id);
+  const request = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "dirf_record_progress", arguments: { attempt: p.id, message: "Settled", nextAction: "Build", decisions: ["Keep it offline"] } } };
+  const result = p.mcp(request);
+  assert.match(result.stdout, /Progress recorded/, result.stderr);
+  assert.match(p.attemptFile("HANDOFF.md"), /## Decisions and assumptions\n\n- Keep it offline\n/);
+});
+
+test("a checkpoint without a phase names the stage the task is at", () => {
+  const planned = project();
+  planned.ok("record-progress", "Started", "--attempt", planned.id, "--next", "Ask");
+  const first = "inspect repository facts and existing decisions";
+  assert.ok(planned.attemptFile("HANDOFF.md").includes(`## Current phase\n\n${first}\n`));
+  const blocked = project();
+  blocked.ok("resume", blocked.id);
+  blocked.ok("record-progress", "Read the facts", "--attempt", blocked.id, "--next", "Advance");
+  blocked.ok("attempt", "advance", blocked.id);
+  assert.match(blocked.ok("state", "active"), /the next record-progress corrects the handoff/);
+  blocked.ok("attempt", "block", blocked.id, "--reason", "waiting");
+  blocked.ok("record-progress", "Still waiting", "--attempt", blocked.id, "--next", "Ask");
+  assert.ok(blocked.attemptFile("HANDOFF.md").includes("## Current phase\n\nreview preflight model advice\n"));
+});
+
+test("a task without its own handoff does not inherit another task's pointer", () => {
+  const p = project();
+  p.ok("resume", p.id);
+  p.ok("record-progress", "First task", "--attempt", p.id, "--next", "n");
+  p.ok("build", "second", "another task");
+  const second = readdirSync(join(p.projectDir, "attempts")).find((id) => id !== p.id);
+  rmSync(join(p.projectDir, "attempts", second, "HANDOFF.md"));
+  p.ok("record-progress", "Second task", "--attempt", second, "--next", "n");
+  assert.doesNotMatch(p.read("attempts", second, "HANDOFF.md"), /## Task handoff|See the task handoff/);
+});
+
+test("the start command names the project when it is another folder", () => {
+  const p = project();
+  const result = spawnSync(process.execPath, [CLI, "build", "again", "another task", "--path", p.root], { cwd: p.base, encoding: "utf8", timeout: 30000, env: p.env });
+  assert.match(result.stdout, /Start it: dirf resume \S+ --path '.*app'/);
 });
 
 test("decisions are added after prose and numbered lists that a person wrote", () => {
   const written = "# DIRF Handoff\n\n## Decisions and assumptions\n\nAgreed on a call.\n\n1. Use files.\n\n## Blockers\n\n- _(none)_\n";
   const updated = updateProgressSection(written, { message: "m", decisions: ["Keep it\n offline", "  "] });
+  const split = updateProgressSection("# DIRF Handoff\n\n## Decisions and assumptions\n\n- A\n\n### Rejected options\n\n- B\n", { message: "m", decisions: ["C"] });
+  assert.match(split, /- A\n- C\n\n### Rejected options\n\n- B\n/);
   assert.match(updated, /## Decisions and assumptions\n\nAgreed on a call\.\n\n1\. Use files\.\n- Keep it offline\n\n## Blockers/);
 });

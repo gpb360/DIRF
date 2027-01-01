@@ -18,7 +18,7 @@
 //   dirf validate|graph|run|render <folder>               operate an Eve-style folder DAG
 import { writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { collectSources, mutationDigest, runEvidenceMutation } from "./evidence-mutate.js";
-import { basename, dirname, join, isAbsolute, resolve } from "node:path";
+import { basename, dirname, join, isAbsolute, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import * as readline from "node:readline";
@@ -36,7 +36,7 @@ import { installationDiagnostics } from "./doctor.js";
 import { buildFlow, findCapabilityGaps, reconcile } from "./flow.js";
 import { graphLines, renderFolderHtml, resolveGraph } from "./folders.js";
 import { createAttempt, findAttempt, listAttempts, loadProjectConfig, projectRoot, repositoryIdentity, setupProject } from "./project.js";
-import { resolveReviewProject, recordReviewRound, recordedReviewEntries, resetReviewRounds, assertReviewRoundRecorded, resolveProject, resolveProjectReference, listProjects, registerProject, linkCheckout, readHandoff, writeHandoff, listAttempts as listAttemptsState, getAttempt as getAttemptState, storeHome, storeProjectDir, importHandoff, migrateCleanup, appendObservation, listObservations, promoteObservation, startTrackingAttempt, updateAttemptLifecycle, attemptPhases, attemptContextState, attemptContextStates, projectHandoffContextState, attemptGateState, checkoutOwners, pendingGates, gateIsPending, recordedEvidence, autoAdvance, readSettings, writeSettings, linkAttemptWorktree, claimAttemptCheckout, inspectProjectWorktrees, archiveWorktree, remindArchivedWorktree, removeArchivedWorktree, portfolioSnapshot, setProjectStatus, attemptNextAction, projectWorkSnapshot, observeAttempt, bindExecutionAuthority, syncAttemptFromHandoff, recordProgress, listAttemptArtifacts, recordAttemptArtifact, acceptAttemptArtifact, governingAttemptArtifact, readAttemptSkillBindings, writeAttemptSkillBindings, saveSharedFiles, workflowGates, gateNeedsCapture, attemptAudit, runBuiltinCheck, attemptSummary, deriveSlug, checkoutSummary, gitLocation, setAttemptScope } from "./state.js";
+import { resolveReviewProject, recordReviewRound, recordedReviewEntries, resetReviewRounds, assertReviewRoundRecorded, resolveProject, resolveProjectReference, listProjects, registerProject, linkCheckout, readHandoff, writeHandoff, listAttempts as listAttemptsState, getAttempt as getAttemptState, storeHome, storeProjectDir, importHandoff, migrateCleanup, appendObservation, listObservations, promoteObservation, startTrackingAttempt, updateAttemptLifecycle, attemptPhases, attemptContextState, attemptContextStates, projectHandoffContextState, attemptGateState, checkoutOwners, pendingGates, gateIsPending, recordedEvidence, autoAdvance, readSettings, writeSettings, linkAttemptWorktree, claimAttemptCheckout, inspectProjectWorktrees, archiveWorktree, remindArchivedWorktree, removeArchivedWorktree, portfolioSnapshot, setProjectStatus, attemptNextAction, projectWorkSnapshot, observeAttempt, bindExecutionAuthority, syncAttemptFromHandoff, recordProgress, listAttemptArtifacts, recordAttemptArtifact, acceptAttemptArtifact, governingAttemptArtifact, readAttemptSkillBindings, writeAttemptSkillBindings, saveSharedFiles, workflowGates, gateNeedsCapture, effectiveAttemptStatus, attemptAudit, runBuiltinCheck, attemptSummary, deriveSlug, checkoutSummary, gitLocation, setAttemptScope } from "./state.js";
 import { ARTIFACT_TYPES, explainGoverningArtifact } from "./artifacts.js";
 import { exportGraphify, exportObsidian } from "./exports.js";
 import {
@@ -446,8 +446,9 @@ function surfaceUnfinishedWork(target) {
 }
 
 // A saved attempt is only planned. Until it starts, `state active` is idle.
-function startHint(attempt) {
-  return `Start it: dirf resume ${attempt.id}`;
+function startHint(attempt, target) {
+  const elsewhere = relative(target, projectRoot(".")) !== "";
+  return `Start it: dirf resume ${attempt.id}${elsewhere ? ` --path ${shellLiteral(target)}` : ""}`;
 }
 
 function cmdBuild(args) {
@@ -464,7 +465,7 @@ function cmdBuild(args) {
   const planPath = savePlan(plan, attempt, target);
   if (!args.json) console.log(`Attempt saved: ${attempt.id}`);
   renderPlan(planPath, target, { open: args.open, quiet: args.json });
-  if (!args.json) console.log(startHint(attempt));
+  if (!args.json) console.log(startHint(attempt, target));
   if (args.json) console.log(JSON.stringify({ attempt: publicAttemptForSlug(resolveProject(target).slug, attempt), workflow: planPath }, null, 2));
 }
 
@@ -488,7 +489,7 @@ function cmdPlan(args) {
   console.log(`Plan saved: ${attempt.id}`);
   console.log(`Lifecycle: ${plan.skill_flow.steps.map((step) => step.stage).join(" -> ")}`);
   renderPlan(planPath, target, { open: args.open });
-  console.log(startHint(attempt));
+  console.log(startHint(attempt, target));
 }
 
 function cmdCreate(args) {
@@ -1418,13 +1419,16 @@ function startupDetailLines(result) {
   const lines = [];
   if (page.total) {
     lines.push(`Unresolved work: ${page.items.length} of ${page.total} shown, ${page.omitted} omitted.`);
-    lines.push(...page.items.map(row => `  ${row.kind}: ${row.attempt_id}${row.requirement_id ? ` ${row.requirement_id}` : ""}${row.idle_days != null ? ` · idle ${row.idle_days}d` : ""} (see ${row.detail_ref.path})`));
+    lines.push(...page.items.map(row => `  ${row.kind}: ${row.attempt_id}${row.requirement_id ? ` ${row.requirement_id}` : ""}${row.kind === "decision" && row.phase ? ` "${row.phase}"` : ""}${row.idle_days != null ? ` · idle ${row.idle_days}d` : ""} (see ${row.detail_ref.path})`));
     if (page.next_cursor) lines.push(`More: dirf state active --path ${shellLiteral(result.checkout)} --unresolved-work-cursor ${page.next_cursor} --json`);
   }
   // A requirement mapping is optional. Without one there is nothing to verify
   // here, so say that once instead of raising a warning code.
   const codes = new Set(result.warnings.map(warning => warning.code));
   const unmapped = codes.delete("mapping_missing");
+  if (result.attempt?.current_phase && codes.delete("phase_mismatch")) {
+    lines.push("Warning (phase_mismatch): the handoff names another stage. The stage shown here is right; the next record-progress corrects the handoff.");
+  }
   if (codes.size) lines.push(`Warnings: ${[...codes].join(", ")} (see current summary).`);
   if (result.state === "active") {
     lines.push(unmapped
@@ -1502,12 +1506,13 @@ function cmdStateGuard(args) {
 function phaseProgress(slug, attempt) {
   let state;
   // The summary already warns about a workflow or artifact it cannot read.
-  try { state = attemptGateState(slug, attempt); } catch { return { phase_accepted: false, last_phase: false }; }
+  try { state = attemptGateState(slug, attempt); } catch { return { phase_accepted: false, last_phase: false, has_denied_gate: false }; }
   const { phases, gates } = state;
   const gate = gates.find((item) => item.phase === attempt.current_phase);
   return {
     phase_accepted: gate?.kind === "decision" && gate.status === "accepted",
     last_phase: Boolean(phases.length) && attempt.current_phase === phases.at(-1),
+    has_denied_gate: gates.some((item) => item.status === "denied"),
   };
 }
 
@@ -1623,14 +1628,14 @@ function cmdStateActive(args) {
       console.log(`Next: ${MERGED_REVIEW_NEXT}`);
     } else {
       console.log(`Next: ${active.next_action || "continue the current stage"}`);
-      if (active.phase_accepted && active.last_phase) console.log(`When the work is done: dirf attempt complete ${active.id} --confirm`);
+      if (active.phase_accepted && active.last_phase && !active.has_denied_gate) console.log(`When the work is done, record progress once more, then run: dirf attempt complete ${active.id} --confirm`);
     }
   } else if (result.state === "conflict") {
     console.log(`DIRF conflict: ${attempts.map(({ id }) => id).join(", ")}`);
     for (const line of startupDetailLines(result)) console.log(line);
   } else {
     console.log("DIRF idle: available for new work; no in-progress attempt is bound to this checkout.");
-    const planned = projectAttempts.filter((attempt) => attempt.tracked && attempt.status === "planned");
+    const planned = projectAttempts.filter((attempt) => attempt.tracked && attempt.status === "planned" && effectiveAttemptStatus(project.slug, attempt).status === "planned");
     if (planned.length) {
       // Attempts are listed oldest first; show the newest few, newest first.
       const shown = planned.slice(-3).reverse();
@@ -1862,6 +1867,13 @@ function recorderIdentityFromEnv(env, detected = { project: [], global: [] }) {
   return model ? `${who} on ${model}` : who;
 }
 
+// A phase that needs captured verification but holds only text someone typed.
+function typedEvidenceOnly(slug, id, attempt, phase) {
+  const gate = workflowGates(slug, id)[phase];
+  const record = attempt.evidence?.[phase];
+  return Boolean(gate && gateNeedsCapture(gate) && record && record.exit === undefined && record.mode !== "builtin");
+}
+
 function cmdAttempt(args) {
   // Attempt mutations serialize in the project lock. Avoid racing on the
   // shared registry's last_seen before those operations acquire their lock.
@@ -1887,12 +1899,7 @@ function cmdAttempt(args) {
   if (!id) throw new Error("usage: dirf attempt <start-tracking|start|assign|advance|block|abandon|close|reopen|complete|link|scope|observe|gate|sync-from-handoff> <id> [options]");
   let result;
   let extra = null;
-  let typedGate = null;
-  if (action === "advance" && args.evidence && !args.run) {
-    const phase = getAttemptState(slug, id).current_phase;
-    const gate = workflowGates(slug, id)[phase];
-    if (gate && !gate.check && gateNeedsCapture(gate)) typedGate = phase;
-  }
+  const leaving = action === "advance" ? getAttemptState(slug, id).current_phase : null;
   if (action === "start-tracking") result = startTrackingAttempt(slug, id);
   else if (action === "link") result = linkAttemptWorktree(slug, id, args.worktree);
   else if (action === "scope") {
@@ -1983,15 +1990,16 @@ function cmdAttempt(args) {
       wait: args.wait,
     });
   }
+  if (leaving && result.current_phase !== leaving && typedEvidenceOnly(slug, id, result, leaving)) {
+    console.error(`Warning: "${leaving}" was crossed with typed --evidence, so this attempt can no longer be completed. Use --run "<command>" on verify gates. To finish this one, close it with its proof: dirf attempt close ${result.id} --evidence "..."`);
+  }
   if (args.json) {
     const publicResult = publicAttemptForSlug(slug, result);
     console.log(JSON.stringify(extra ? { ...publicResult, ...extra } : publicResult, null, 2));
     return;
   }
-  if (typedGate) {
-    console.error(`Warning: "${typedGate}" was crossed with typed --evidence, so this attempt can no longer be completed. Use --run "<command>" on verify gates. To finish this one, close it with its proof: dirf attempt close ${result.id} --evidence "..."`);
-  }
   let line = `Updated ${result.id}: ${result.status}`;
+  if (action === "advance" && !extra?.advanced) line += ` · stage: ${result.current_phase}`;
   if (extra?.advanced) line += ` · auto-advanced ${extra.advanced} phase(s) → ${result.current_phase}`;
   if (extra?.stopped_at_gate) line += ` · stopped at gate "${extra.stopped_at_gate}"`;
   console.log(line);
@@ -2498,7 +2506,7 @@ function parse(argv) {
     if (a === "--files") { out.files = rest[++i]; continue; }
     if (a === "--decision") {
       const decision = rest[++i];
-      if (decision === undefined || decision.startsWith("--")) throw new Error("--decision requires text");
+      if (!decision?.trim() || decision.startsWith("--")) throw new Error("--decision requires text");
       (out.decisions ??= []).push(decision);
       continue;
     }

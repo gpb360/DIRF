@@ -133,8 +133,8 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   for the fixer command in that case.
 - **Decisions in `record-progress`** — `--decision "TEXT"`, which you can repeat
   (MCP: `decisions`), adds a settled decision to Decisions and assumptions in
-  the task handoff. The project handoff names the task handoff file. It still
-  copies nothing from a task.
+  the task handoff. The project handoff names the task handoff file instead of
+  copying the decisions.
 
 ### Changed
 - **Smaller attempts** — attempts of one project link one saved copy of the
@@ -188,18 +188,24 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
 ### Fixed
 - **A finished plan can be completed** — `dirf attempt complete` refused any
   attempt whose soft checks had no recorded run, although soft checks are only
-  tracked. So a Grill With Docs plan could never be marked complete. Soft checks
-  no longer block completion, except with `--strict`. When typed `--evidence`
-  crosses a verify gate, the command now warns at once, and the completion
-  error also names `dirf attempt close` for work that shipped.
+  tracked. So a Grill With Docs plan could not be marked complete without an
+  unrelated command run at each stage. Soft checks no longer block completion or
+  mark the attempt `unaudited`; `--strict` still asks for them. Instead,
+  `pr-unattended` now needs a valid `review.json` before its readiness stage ends.
+- **Completion says what is wrong** — completion now refuses a decision that was
+  denied after its stage was crossed. When typed `--evidence` crosses a verify
+  gate, the command warns at once. The completion error says when `--run` or
+  dropping `--strict` is enough, and names `dirf attempt close` for work that
+  shipped.
 - **Handing a task to the next agent** — `dirf build` prints the command that
   starts the attempt, and an idle `dirf state active` lists attempts that are
   saved but not started. For a started task it prints the workflow and handoff
   paths, and says when the last stage is accepted. It explains a missing
   requirement mapping in words instead of a warning code. The attempt README
   lists the commands that keep the record current, and says to skip questions
-  that the handoff already answers. `record-progress` without `--phase` records
-  the phase the task is at, which completion compares.
+  that the handoff already answers. `attempt advance` prints the new stage.
+  `record-progress` without `--phase` records the stage the task is at, which
+  completion compares.
 - **No git error for a project without a remote** — `dirf build` no longer
   prints `No such remote 'origin'`.
 - **Windows line endings** — a copy of DIRF that Git checked out with CRLF line
