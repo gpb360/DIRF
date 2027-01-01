@@ -43,6 +43,10 @@ function renderSections({ preamble, sections }) {
   return `${lines.join("\n").replace(/\n+$/, "")}\n`;
 }
 
+// The project handoff never copies a task's text, so this stands in for an
+// objective that nobody has written.
+export const OBJECTIVE_PLACEHOLDER = "(Work in progress)";
+
 const isPlaceholder = (line) => /^(?:-\s+)?_\([^)]+\)_$/.test(line);
 
 function meaningfulLines(section) {
@@ -55,7 +59,7 @@ const bulletValues = (section) => section
   ? meaningfulLines(section).filter((line) => line.startsWith("- ")).map((line) => line.slice(2).trim())
   : [];
 
-export function updateProgressSection(handoffMarkdown, { message, timestamp, updateNumber, phase, next, files, workItem, reviewRevision, attemptId }) {
+export function updateProgressSection(handoffMarkdown, { message, timestamp, updateNumber, phase, next, files, workItem, reviewRevision, attemptId, decisions, taskHandoff }) {
   const parsed = splitSections(handoffMarkdown);
 
   if (timestamp) {
@@ -91,13 +95,39 @@ export function updateProgressSection(handoffMarkdown, { message, timestamp, upd
   const completedEntry = `- ${message}`;
   completed.content = sectionContent([...completedItems.filter((item) => item !== completedEntry), completedEntry]);
 
+  mergeDecisions(parsed.sections, decisions);
   mergeChangedFiles(parsed.sections, files);
 
   if (next) {
     ensureSection(parsed.sections, "Exact next action").content = sectionContent([next]);
   }
 
+  if (taskHandoff) {
+    const objective = findSection(parsed.sections, ["Objective"]);
+    if (objective && meaningfulLines(objective).join() === OBJECTIVE_PLACEHOLDER) {
+      objective.content = sectionContent(["See the task handoff below."]);
+    }
+    ensureSection(parsed.sections, "Task handoff").content = sectionContent([
+      `Decisions, plan, and checks for this task: ${taskHandoff}`,
+    ]);
+  }
+
   return renderSections(parsed);
+}
+
+export const DECISIONS_HEADING = "Decisions and assumptions";
+
+// Decisions are appended after whatever the section already holds, because
+// people also write prose and numbered lists there.
+function mergeDecisions(sections, decisions) {
+  const entries = (decisions || []).map((decision) => `- ${String(decision).replace(/\s+/g, " ").trim()}`).filter((entry) => entry !== "- ");
+  if (!entries.length) return;
+  const section = ensureSection(sections, DECISIONS_HEADING);
+  const kept = section.content.filter((line) => !isPlaceholder(line.trim()));
+  while (kept.length && !kept[0].trim()) kept.shift();
+  while (kept.length && !kept.at(-1).trim()) kept.pop();
+  const known = new Set(kept.map((line) => line.trim()));
+  section.content = sectionContent([...kept, ...new Set(entries.filter((entry) => !known.has(entry)))]);
 }
 
 // Touched files move to the end of Changed files, so order is recency order.

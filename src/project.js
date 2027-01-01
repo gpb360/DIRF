@@ -242,7 +242,7 @@ export function repositoryIdentity(targetRoot) {
   if (!targetRoot) return null;
   const identity = { name: basename(targetRoot) };
   try {
-    const remote = execFileSync("git", ["-C", targetRoot, "remote", "get-url", "origin"], { encoding: "utf-8", windowsHide: true }).trim();
+    const remote = execFileSync("git", ["-C", targetRoot, "remote", "get-url", "origin"], { encoding: "utf-8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim();
     const isRemoteUrl = /^(?!file:)[a-z][\w+.-]*:\/\//i.test(remote) || /^[\w.-]+@[\w.-]+:/.test(remote);
     if (isRemoteUrl) identity.remote = remote.replace(/^(\w+:\/\/)[^@/]+@/, "$1");
   } catch { /* not a git repo or no remote — the name still anchors the prompt */ }

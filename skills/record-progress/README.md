@@ -46,9 +46,10 @@ dirf record-progress "Completed user authentication endpoint" \
 
 Each call updates these sections in HANDOFF.md:
 
-- **Current phase**: Where you are in the workflow
+- **Current phase**: Where you are in the workflow. Left out, DIRF uses the phase the started attempt is at
 - **Last action**: What you just completed (with timestamp)
 - **Completed steps**: Running list of completed work
+- **Decisions and assumptions**: Each `--decision "TEXT"` (MCP: `decisions`), in the task handoff only
 - **Changed files**: Files modified in this step
 - **Exact next action**: What to do next
 

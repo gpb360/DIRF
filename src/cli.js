@@ -36,7 +36,7 @@ import { installationDiagnostics } from "./doctor.js";
 import { buildFlow, findCapabilityGaps, reconcile } from "./flow.js";
 import { graphLines, renderFolderHtml, resolveGraph } from "./folders.js";
 import { createAttempt, findAttempt, listAttempts, loadProjectConfig, projectRoot, repositoryIdentity, setupProject } from "./project.js";
-import { resolveReviewProject, recordReviewRound, recordedReviewEntries, resetReviewRounds, assertReviewRoundRecorded, resolveProject, resolveProjectReference, listProjects, registerProject, linkCheckout, readHandoff, writeHandoff, listAttempts as listAttemptsState, getAttempt as getAttemptState, storeHome, storeProjectDir, importHandoff, migrateCleanup, appendObservation, listObservations, promoteObservation, startTrackingAttempt, updateAttemptLifecycle, attemptPhases, attemptContextState, attemptContextStates, projectHandoffContextState, attemptGateState, checkoutOwners, pendingGates, gateIsPending, recordedEvidence, autoAdvance, readSettings, writeSettings, linkAttemptWorktree, claimAttemptCheckout, inspectProjectWorktrees, archiveWorktree, remindArchivedWorktree, removeArchivedWorktree, portfolioSnapshot, setProjectStatus, attemptNextAction, projectWorkSnapshot, observeAttempt, bindExecutionAuthority, syncAttemptFromHandoff, recordProgress, listAttemptArtifacts, recordAttemptArtifact, acceptAttemptArtifact, governingAttemptArtifact, readAttemptSkillBindings, writeAttemptSkillBindings, saveSharedFiles, workflowGates, attemptAudit, runBuiltinCheck, attemptSummary, deriveSlug, checkoutSummary, gitLocation, setAttemptScope } from "./state.js";
+import { resolveReviewProject, recordReviewRound, recordedReviewEntries, resetReviewRounds, assertReviewRoundRecorded, resolveProject, resolveProjectReference, listProjects, registerProject, linkCheckout, readHandoff, writeHandoff, listAttempts as listAttemptsState, getAttempt as getAttemptState, storeHome, storeProjectDir, importHandoff, migrateCleanup, appendObservation, listObservations, promoteObservation, startTrackingAttempt, updateAttemptLifecycle, attemptPhases, attemptContextState, attemptContextStates, projectHandoffContextState, attemptGateState, checkoutOwners, pendingGates, gateIsPending, recordedEvidence, autoAdvance, readSettings, writeSettings, linkAttemptWorktree, claimAttemptCheckout, inspectProjectWorktrees, archiveWorktree, remindArchivedWorktree, removeArchivedWorktree, portfolioSnapshot, setProjectStatus, attemptNextAction, projectWorkSnapshot, observeAttempt, bindExecutionAuthority, syncAttemptFromHandoff, recordProgress, listAttemptArtifacts, recordAttemptArtifact, acceptAttemptArtifact, governingAttemptArtifact, readAttemptSkillBindings, writeAttemptSkillBindings, saveSharedFiles, workflowGates, gateNeedsCapture, attemptAudit, runBuiltinCheck, attemptSummary, deriveSlug, checkoutSummary, gitLocation, setAttemptScope } from "./state.js";
 import { ARTIFACT_TYPES, explainGoverningArtifact } from "./artifacts.js";
 import { exportGraphify, exportObsidian } from "./exports.js";
 import {
@@ -445,6 +445,11 @@ function surfaceUnfinishedWork(target) {
   if (notice) console.error(`${notice}\n`);
 }
 
+// A saved attempt is only planned. Until it starts, `state active` is idle.
+function startHint(attempt) {
+  return `Start it: dirf resume ${attempt.id}`;
+}
+
 function cmdBuild(args) {
   const target = projectRoot(args.path);
   const config = loadProjectConfig(target);
@@ -459,6 +464,7 @@ function cmdBuild(args) {
   const planPath = savePlan(plan, attempt, target);
   if (!args.json) console.log(`Attempt saved: ${attempt.id}`);
   renderPlan(planPath, target, { open: args.open, quiet: args.json });
+  if (!args.json) console.log(startHint(attempt));
   if (args.json) console.log(JSON.stringify({ attempt: publicAttemptForSlug(resolveProject(target).slug, attempt), workflow: planPath }, null, 2));
 }
 
@@ -482,6 +488,7 @@ function cmdPlan(args) {
   console.log(`Plan saved: ${attempt.id}`);
   console.log(`Lifecycle: ${plan.skill_flow.steps.map((step) => step.stage).join(" -> ")}`);
   renderPlan(planPath, target, { open: args.open });
+  console.log(startHint(attempt));
 }
 
 function cmdCreate(args) {
@@ -1414,8 +1421,16 @@ function startupDetailLines(result) {
     lines.push(...page.items.map(row => `  ${row.kind}: ${row.attempt_id}${row.requirement_id ? ` ${row.requirement_id}` : ""}${row.idle_days != null ? ` · idle ${row.idle_days}d` : ""} (see ${row.detail_ref.path})`));
     if (page.next_cursor) lines.push(`More: dirf state active --path ${shellLiteral(result.checkout)} --unresolved-work-cursor ${page.next_cursor} --json`);
   }
-  if (result.warnings.length) lines.push(`Warnings: ${[...new Set(result.warnings.map(warning => warning.code))].join(", ")} (see current summary).`);
-  if (result.state === "active") lines.push(`Evidence: ${result.evidence_completeness}; related-checkpoint flags do not establish evidence completeness.`);
+  // A requirement mapping is optional. Without one there is nothing to verify
+  // here, so say that once instead of raising a warning code.
+  const codes = new Set(result.warnings.map(warning => warning.code));
+  const unmapped = codes.delete("mapping_missing");
+  if (codes.size) lines.push(`Warnings: ${[...codes].join(", ")} (see current summary).`);
+  if (result.state === "active") {
+    lines.push(unmapped
+      ? "Evidence: unverified, because this task has no requirement mapping. A mapping is optional; this is not a problem to fix."
+      : `Evidence: ${result.evidence_completeness}; related-checkpoint flags do not establish evidence completeness.`);
+  }
   return lines;
 }
 
@@ -1482,6 +1497,25 @@ function cmdStateGuard(args) {
   }
 }
 
+// What the recorded stage means: whether its decision is already accepted,
+// and whether it is the workflow's last one.
+function phaseProgress(slug, attempt) {
+  let state;
+  // The summary already warns about a workflow or artifact it cannot read.
+  try { state = attemptGateState(slug, attempt); } catch { return { phase_accepted: false, last_phase: false }; }
+  const { phases, gates } = state;
+  const gate = gates.find((item) => item.phase === attempt.current_phase);
+  return {
+    phase_accepted: gate?.kind === "decision" && gate.status === "accepted",
+    last_phase: Boolean(phases.length) && attempt.current_phase === phases.at(-1),
+  };
+}
+
+function stageText(active) {
+  const notes = [...(active.phase_accepted ? ["accepted"] : []), ...(active.last_phase ? ["last stage"] : [])];
+  return `${active.current_phase || "not recorded"}${notes.length ? ` (${notes.join(", ")})` : ""}`;
+}
+
 function cmdStateActive(args) {
   const event = args.hook ? hookEvent(args) : "SessionStart";
   const target = projectRoot(args.path || ".");
@@ -1523,6 +1557,7 @@ function cmdStateActive(args) {
   const active = responsibility.attempt ? {
     ...attempts[0],
     current_phase: current.summary.attempt.current_phase,
+    ...phaseProgress(project.slug, responsibility.attempt),
     ...activeContext,
     workflow_path: existsSync(join(responsibility.attempt.folder, "README.md"))
       ? join(responsibility.attempt.folder, "README.md")
@@ -1555,7 +1590,7 @@ function cmdStateActive(args) {
             ? `Two tasks point to different PR commits. Check the current PR commit, update the task that matches it, and stop or update task ${active.related_attempt_id}. Other handoff: ${active.related_handoff_path}`
             : `DIRF cannot tell which task matches the current PR version. Check or fetch the current PR commit, update the matching task, and stop or update task ${active.related_attempt_id}. Other handoff: ${active.related_handoff_path}`
           : `DIRF found newer work for the same pull request. Do not follow this task's old next step. Read task ${active.newer_attempt_id} at ${active.newer_handoff_path}, update this task, and continue only from the corrected next step.`
-        : `DIRF already has work in this checkout. Continue task ${active.id} (${active.name}). Current stage: ${active.current_phase || "not recorded"}. ${active.review_integrated ? `${active.attention} Next: ${MERGED_REVIEW_NEXT}` : `Next: ${active.next_action || "continue the current stage"}.`} Load ${active.workflow_path} and ${active.handoff_path} only if needed.`;
+        : `DIRF already has work in this checkout. Continue task ${active.id} (${active.name}). Current stage: ${stageText(active)}. ${active.review_integrated ? `${active.attention} Next: ${MERGED_REVIEW_NEXT}` : `Next: ${active.next_action || "continue the current stage"}.`} Load ${active.workflow_path} and ${active.handoff_path} only if needed.`;
     } else if (result.state === "conflict") {
       additionalContext = `DIRF responsibility conflict in this checkout: ${attempts.map(({ id }) => id).join(", ")}. Stop and select the intended attempt explicitly; do not choose the latest.`;
     } else {
@@ -1572,7 +1607,9 @@ function cmdStateActive(args) {
   if (args.json) { console.log(JSON.stringify(result, null, 2)); return; }
   if (result.state === "active") {
     console.log(`DIRF task: ${active.id} (${active.name})`);
-    console.log(`Stage: ${active.current_phase || "not recorded"}`);
+    console.log(`Stage: ${stageText(active)}`);
+    console.log(`Workflow: ${active.workflow_path}`);
+    console.log(`Handoff: ${active.handoff_path}`);
     for (const line of startupDetailLines(result)) console.log(line);
     if (active.needs_refresh) {
       console.log(`Related-checkpoint warning: ${active.attention}`);
@@ -1586,12 +1623,20 @@ function cmdStateActive(args) {
       console.log(`Next: ${MERGED_REVIEW_NEXT}`);
     } else {
       console.log(`Next: ${active.next_action || "continue the current stage"}`);
+      if (active.phase_accepted && active.last_phase) console.log(`When the work is done: dirf attempt complete ${active.id} --confirm`);
     }
   } else if (result.state === "conflict") {
     console.log(`DIRF conflict: ${attempts.map(({ id }) => id).join(", ")}`);
     for (const line of startupDetailLines(result)) console.log(line);
   } else {
     console.log("DIRF idle: available for new work; no in-progress attempt is bound to this checkout.");
+    const planned = projectAttempts.filter((attempt) => attempt.tracked && attempt.status === "planned");
+    if (planned.length) {
+      // Attempts are listed oldest first; show the newest few, newest first.
+      const shown = planned.slice(-3).reverse();
+      console.log(`Saved but not started: ${shown.length} of ${planned.length} shown. Start one only if it is this work: dirf resume <id>`);
+      for (const attempt of shown) console.log(`  ${attempt.id} (${attempt.name})`);
+    }
     for (const line of startupDetailLines(result)) console.log(line);
   }
   if (sync) console.log(sync);
@@ -1842,6 +1887,12 @@ function cmdAttempt(args) {
   if (!id) throw new Error("usage: dirf attempt <start-tracking|start|assign|advance|block|abandon|close|reopen|complete|link|scope|observe|gate|sync-from-handoff> <id> [options]");
   let result;
   let extra = null;
+  let typedGate = null;
+  if (action === "advance" && args.evidence && !args.run) {
+    const phase = getAttemptState(slug, id).current_phase;
+    const gate = workflowGates(slug, id)[phase];
+    if (gate && !gate.check && gateNeedsCapture(gate)) typedGate = phase;
+  }
   if (action === "start-tracking") result = startTrackingAttempt(slug, id);
   else if (action === "link") result = linkAttemptWorktree(slug, id, args.worktree);
   else if (action === "scope") {
@@ -1936,6 +1987,9 @@ function cmdAttempt(args) {
     const publicResult = publicAttemptForSlug(slug, result);
     console.log(JSON.stringify(extra ? { ...publicResult, ...extra } : publicResult, null, 2));
     return;
+  }
+  if (typedGate) {
+    console.error(`Warning: "${typedGate}" was crossed with typed --evidence, so this attempt can no longer be completed. Use --run "<command>" on verify gates. To finish this one, close it with its proof: dirf attempt close ${result.id} --evidence "..."`);
   }
   let line = `Updated ${result.id}: ${result.status}`;
   if (extra?.advanced) line += ` · auto-advanced ${extra.advanced} phase(s) → ${result.current_phase}`;
@@ -2292,6 +2346,7 @@ function cmdRecordProgress(args) {
       phase: args.phase || null,
       next: args.next || "Continue work",
       files: args.files ? args.files.split(",") : [],
+      decisions: args.decisions || [],
       attemptId: args.attempt || null,
       workItem: args.workItem ?? null,
       reviewRevision: args.reviewRevision || null,
@@ -2441,6 +2496,12 @@ function parse(argv) {
     if (a === "--phase") { out.phase = rest[++i]; continue; }
     if (a === "--next") { out.next = rest[++i]; continue; }
     if (a === "--files") { out.files = rest[++i]; continue; }
+    if (a === "--decision") {
+      const decision = rest[++i];
+      if (decision === undefined || decision.startsWith("--")) throw new Error("--decision requires text");
+      (out.decisions ??= []).push(decision);
+      continue;
+    }
     if (a === "--command") {
       const value = rest[++i];
       if (!value || value.startsWith("--")) throw new Error("--command requires CMD");
@@ -2491,6 +2552,7 @@ function parse(argv) {
 function validateCompactOptions(cmd, args) {
   if (args.kickoff && cmd !== "render") throw new Error("--kickoff is available only with render");
   if (args.summary && cmd !== "resume") throw new Error("--summary is available with resume; use state summary for a read-only query");
+  if (args.decisions && cmd !== "record-progress") throw new Error("--decision is available only with record-progress");
   if (args.requirementUpdateFile !== undefined && cmd !== "record-progress") throw new Error("--requirement-update-file is available only with record-progress");
   if ((args.requirementsCursor !== undefined || args.unresolvedWorkCursor !== undefined)
     && !(cmd === "resume" && args.summary) && !(cmd === "state" && args._[0] === "summary")
@@ -2515,11 +2577,11 @@ Usage:
   dirf list [--path DIR]                               list saved attempts
   dirf status [--path DIR] [--json]                    show project and repository state (machine-readable)
   dirf resume <name-or-id> [--path DIR] [--full|--summary] [--json]  claim task; --summary uses compact current state; legacy --json keeps full fields
-  dirf record-progress "<message>" [--path DIR] [--attempt ID|UNIQUE_NAME] [--phase PHASE] [--next ACTION] [--files FILES] [--work-item ITEM] [--review-revision SHA] [--requirement-update-file FILE]
+  dirf record-progress "<message>" [--path DIR] [--attempt ID|UNIQUE_NAME] [--phase PHASE] [--next ACTION] [--decision TEXT]... [--files FILES] [--work-item ITEM] [--review-revision SHA] [--requirement-update-file FILE]
     --requirement-update-file passes an explicit RequirementMappingUpdate JSON file to the core; requires --attempt; prose never grants acceptance
                                                       record progress, update HANDOFF.md and sync the attempt lifecycle
   dirf attempt <action> <id> [--path DIR]              update lifecycle or execution ownership
-                                                      (advance: [--run "CMD" | --evidence "TEXT"] [--strict] [--auto] — gated attempts complete only with captured --run/built-in evidence and a synced handoff)
+                                                      (advance: [--run "CMD" | --evidence "TEXT"] [--strict] [--auto] — verify gates complete only with captured --run/built-in evidence; soft checks need none; completion needs a synced handoff)
                                                       (complete: --confirm [--evidence "CMD" [--output F]] [--strict])
                                                       (gate <phase> accept|deny [--comment "..."]; block [--wait input|blocker])
                                                       (scope: [--paths "PATTERN,..." | --clear] — declare or clear the attempt's edit boundary; enforced by the opt-in edit guard. A comma separates patterns: write ? for a comma inside a name, and ./ before a name that starts with --)

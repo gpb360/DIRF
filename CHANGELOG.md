@@ -131,6 +131,10 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   that fix with only the fix request and the earlier reviews as input, not the
   session of the earlier fixer. `dirf review loop` sets `DIRF_REVIEW_NEW_AGENT=1`
   for the fixer command in that case.
+- **Decisions in `record-progress`** — `--decision "TEXT"`, which you can repeat
+  (MCP: `decisions`), adds a settled decision to Decisions and assumptions in
+  the task handoff. The project handoff names the task handoff file. It still
+  copies nothing from a task.
 
 ### Changed
 - **Smaller attempts** — attempts of one project link one saved copy of the
@@ -182,6 +186,22 @@ currently pre-1.0 (`0.x`), so anything may change between releases.
   fails, no reviewer starts; the check output goes to the commit's author.
 
 ### Fixed
+- **A finished plan can be completed** — `dirf attempt complete` refused any
+  attempt whose soft checks had no recorded run, although soft checks are only
+  tracked. So a Grill With Docs plan could never be marked complete. Soft checks
+  no longer block completion, except with `--strict`. When typed `--evidence`
+  crosses a verify gate, the command now warns at once, and the completion
+  error also names `dirf attempt close` for work that shipped.
+- **Handing a task to the next agent** — `dirf build` prints the command that
+  starts the attempt, and an idle `dirf state active` lists attempts that are
+  saved but not started. For a started task it prints the workflow and handoff
+  paths, and says when the last stage is accepted. It explains a missing
+  requirement mapping in words instead of a warning code. The attempt README
+  lists the commands that keep the record current, and says to skip questions
+  that the handoff already answers. `record-progress` without `--phase` records
+  the phase the task is at, which completion compares.
+- **No git error for a project without a remote** — `dirf build` no longer
+  prints `No such remote 'origin'`.
 - **Windows line endings** — a copy of DIRF that Git checked out with CRLF line
   endings, the default of Git for Windows, could not build, plan, or route a
   task: the last field of each playbook was lost. `dirf validate` refused the

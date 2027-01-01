@@ -16,7 +16,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSyn
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { resolveGoverningArtifact, validateArtifactGraph, validatePlanDelta } from "./artifacts.js";
-import { addChangedFiles, compactProgressLists, historyEntries, mergeProgressHistory, parseCurrentHandoff, updateProgressSection } from "./handoff-update.js";
+import { OBJECTIVE_PLACEHOLDER, addChangedFiles, compactProgressLists, historyEntries, mergeProgressHistory, parseCurrentHandoff, updateProgressSection } from "./handoff-update.js";
 import { normalizeScopePattern } from "./scope.js";
 import { parseSummaryCursor, SUMMARY_PAGE_SIZE, validateRequirementMappingUpdate } from "./summary-validation.js";
 // The review-json built-in check enforces the real review artifact schema —
@@ -1557,6 +1557,16 @@ function gateRequirement(gates, records, evidence, attempt, phase, strict = fals
   return { kind, reason: `Phase "${phase}" is a ${kind} gate — pass --run "<command>" when advancing or completing it` };
 }
 
+// Whether completion needs a fact the CLI captured for this gate. Decision
+// gates without declared verification are pure records, and soft gates are
+// tracked only — --strict promotes them, as it does when advancing.
+export function gateNeedsCapture(gate, strict = false) {
+  const kind = gate.kind || "verify";
+  if (gate.check) return true;
+  if (kind === "soft") return strict;
+  return kind !== "decision" || Boolean(String(gate.verify || "").trim());
+}
+
 // All gate declarations for an attempt with their current record status,
 // resolved from an already-loaded attempt (one workflow read — projections
 // must not re-lookup per gate).
@@ -2253,11 +2263,8 @@ function updateAttemptLifecycleLocked(slug, idOrName, action, options = {}, now 
       // the gate state through the merged attempt, not the stale one.
       const state = attemptGateState(slug, { ...attempt, evidence });
       for (const gate of state.gates) {
-        // Decision gates without declared verification are pure records — the
-        // audit derivation exempts them, and so does completion.
-        const needsCapture = gate.check || gate.kind !== "decision" || gate.verify;
-        if (needsCapture && gate.run_exit === null && gate.check_ok === null) {
-          throw new Error(`Gate "${gate.phase}" has no captured verification; typed evidence cannot complete a gated attempt. No command can re-capture a gate after the fact — this attempt cannot be completed: abandon it (dirf attempt abandon ${attempt.id} --reason "...") and start a new attempt whose gates are crossed only by a recorded run (--run) or a passed built-in check`);
+        if (gateNeedsCapture(gate, options.strict === true) && gate.run_exit === null && gate.check_ok === null) {
+          throw new Error(`Gate "${gate.phase}" has no captured verification; typed evidence cannot complete a gated attempt. No command can re-capture a gate after the fact — this attempt cannot be completed. If the work shipped, close it with its proof (dirf attempt close ${attempt.id} --evidence "..."). Otherwise abandon it (dirf attempt abandon ${attempt.id} --reason "...") and start a new attempt whose gates are crossed only by a recorded run (--run) or a passed built-in check`);
         }
       }
       const scopedPath = join(storeAttemptDir(slug, attempt.id), "HANDOFF.md");
@@ -3190,23 +3197,26 @@ function attemptProgressAcceptance(slug, handoffBase, update, establishedWorkIte
 // older than their current work, while an explicit attempt rejection vetoes
 // the whole checkpoint. Accepted scoped history is written before the
 // canonical handoff so the canonical view never claims an unrecorded attempt.
-export function recordProgress(slug, { message, timestamp, phase, next, files, attemptId, workItem, reviewRevision, requirementUpdate }) {
+export function recordProgress(slug, { message, timestamp, phase, next, files, decisions, attemptId, workItem, reviewRevision, requirementUpdate }) {
   if (!getProject(slug)) throw new Error(`Unknown DIRF project ${slug}`);
-  return withProgressLock(slug, () => recordProgressLocked(slug, { message, timestamp, phase, next, files, attemptId, workItem, reviewRevision, requirementUpdate }));
+  return withProgressLock(slug, () => recordProgressLocked(slug, { message, timestamp, phase, next, files, decisions, attemptId, workItem, reviewRevision, requirementUpdate }));
 }
 
-function recordProgressLocked(slug, { message, timestamp, phase, next, files, attemptId, workItem, reviewRevision, requirementUpdate }, replayTransaction = null) {
+function recordProgressLocked(slug, { message, timestamp, phase, next, files, decisions, attemptId, workItem, reviewRevision, requirementUpdate }, replayTransaction = null) {
     const attempt = progressAttempt(slug, attemptId);
     const attemptHandoff = attempt ? readAttemptHandoffFile(slug, attempt.id) : null;
-    const fallback = "# DIRF Handoff\n\n## Objective\n\n(Work in progress)\n";
+    const fallback = `# DIRF Handoff\n\n## Objective\n\n${OBJECTIVE_PLACEHOLDER}\n`;
     const canonicalBase = readHandoff(slug) || fallback;
     const recordedAttemptContext = parseCurrentHandoff(attemptHandoff || "");
     const draftUpdate = {
       message,
       timestamp: timestamp || new Date().toISOString(),
-      phase: phase || null,
+      // Without a named phase, the handoff still shows where the task stands;
+      // completion compares the two.
+      phase: phase || (attempt?.status === "in_progress" ? attempt.current_phase : null) || null,
       next,
       files: files || [],
+      ...(decisions?.length ? { decisions } : {}),
       workItem: workItem ?? recordedAttemptContext.workItem ?? null,
       reviewRevision: reviewRevision || recordedAttemptContext.reviewRevision || null,
       attemptId: attempt?.id || null,
@@ -3291,8 +3301,17 @@ function recordProgressLocked(slug, { message, timestamp, phase, next, files, at
       // its step also being missing.
       canonicalProgressBase = addChangedFiles(canonicalProgressBase, files);
     }
+    // The task handoff owns a task's decisions. The project handoff names that
+    // task and points to the file, so the two never hold diverging copies.
+    const canonicalUpdate = attemptDecision?.accepted
+      ? {
+        ...update,
+        decisions: undefined,
+        taskHandoff: portable(join(storeAttemptDir(slug, attempt.id), "HANDOFF.md")),
+      }
+      : update;
     const compacted = canonicalAccepted
-      ? compactProgressLists(updateProgressSection(canonicalProgressBase, update), historyPath)
+      ? compactProgressLists(updateProgressSection(canonicalProgressBase, canonicalUpdate), historyPath)
       : { markdown: canonicalBase, archived: {} };
     const updatedHandoff = compacted.markdown;
     const updatedAttemptHandoff = attemptDecision?.accepted

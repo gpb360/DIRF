@@ -35,6 +35,8 @@ export const MINIMAL_EXECUTION_RULES = [
   "Delete before you add; don't build for needs that don't exist yet.",
 ];
 
+const OPEN_QUESTIONS_NOTE = "Skip any question that HANDOFF.md already answers.";
+
 function usesFocusedOutput(workflow) {
   return workflow.focused_output !== false;
 }
@@ -52,7 +54,7 @@ function workflowGatePresentation(workflow = {}) {
     phases,
     verification,
     rules: Object.keys(workflow.gates || {}).length
-      ? "Gate rules: advancing past a verify phase requires recorded evidence; past a decision phase, a recorded accept (user-owned) plus any declared verification evidence; soft phases are tracked only."
+      ? "Gate rules: advancing past a verify phase requires recorded evidence that DIRF captures itself with --run (typed evidence crosses the phase, but the attempt can then not be completed); past a decision phase, a recorded accept (user-owned) plus any declared verification evidence; soft phases are tracked only."
       : "",
   };
 }
@@ -118,6 +120,24 @@ function issueGovernanceLines(issuePolicy) {
     "When project policy permits promotion, follow that repository's existing review and tracker audit trail. DIRF does not select GitHub, a severity scale, or an acceptance threshold.",
     "",
     "Local finding lifecycle: `detected -> validated -> resolved_local|dismissed|deferred_candidate|consolidated`.",
+  ];
+}
+
+// The commands that keep the recorded state true while the work moves. Without
+// them an agent does the work and the attempt still reads as not started.
+function progressLines(workflow) {
+  const id = workflow.attempt?.id || workflow.name || "<name-or-id>";
+  const gates = Object.values(workflow.workflow?.gates || {});
+  return [
+    "## Record progress",
+    "",
+    "HANDOFF.md, beside this file, holds the decisions, the plan, and its checks. Correct any line there that is no longer true. Run these in the target repository:",
+    "",
+    `- **Start:** \`dirf resume ${id}\`. Until then, \`dirf state active\` is idle. Use the same id below.`,
+    "- **After each step:** `dirf record-progress \"<what changed>\" --attempt <id> --next \"<exact next action>\"`, plus `--decision \"<text>\"` for each decision the user settled.",
+    `- **Next phase:** \`dirf attempt advance <id>\`${gates.some((gate) => gate && gate.kind !== "decision" && gate.kind !== "soft") ? ", with `--run \"<command>\"` to leave a verify phase" : ""}.`,
+    ...(gates.some((gate) => gate?.kind === "decision") ? ["- **Decision gate:** after the user answers, `dirf attempt gate <id> \"<phase>\" accept --comment \"<their answer>\"`."] : []),
+    "- **Finish:** record progress once more, then `dirf attempt complete <id> --confirm`.",
   ];
 }
 
@@ -354,6 +374,8 @@ export function buildInstructions(workflow, outDir, skillBindings = [], { policy
     "",
     `For a host without file access, \`dirf render ${workflow.attempt?.id || workflow.name || "<name-or-id>"} --kickoff\`, run in the target repository, prints a startup prompt that repeats this workflow.`,
     "",
+    ...progressLines(workflow),
+    "",
     "## Context reserve",
     `Keep ${workflow.context_reserve_percent ?? 5}% of the model context available for handoff. When the host reports that reserve or less, update HANDOFF.md with the objective, current phase, completed work, decisions, changed files, validation, blockers, and the exact next action, then stop. If the host does not expose context usage, update HANDOFF.md after every completed phase.`,
   ];
@@ -435,7 +457,7 @@ export function buildInstructions(workflow, outDir, skillBindings = [], { policy
     for (const [stage, guidance] of Object.entries(workflow.lifecycle)) lines.push(`- **${stage}:** ${guidance}`);
   }
   if (workflow.questions?.length) {
-    lines.push("", "## Open questions (settle with the user before starting)", "");
+    lines.push("", "## Open questions (settle with the user before starting)", "", OPEN_QUESTIONS_NOTE, "");
     for (const q of workflow.questions) lines.push(`- ${q}`);
   }
   lines.push(
@@ -804,7 +826,7 @@ export function buildHtml(workflow, skillBindings = []) {
   }
 
   if (workflow.questions?.length) {
-    parts.push("<h2>Open questions</h2><p class='mute'>Settle these with the user before starting.</p><ul>");
+    parts.push(`<h2>Open questions</h2><p class='mute'>Settle these with the user before starting. ${OPEN_QUESTIONS_NOTE}</p><ul>`);
     for (const q of workflow.questions) parts.push(`<li>${escapeHtml(q)}</li>`);
     parts.push("</ul>");
   }
