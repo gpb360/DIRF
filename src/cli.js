@@ -1016,7 +1016,15 @@ function cmdSetup(args) {
 // idempotent; neither edits user content without being asked.
 
 const HOST_SKILL_SOURCE = join(ROOT, "host", "dirf-skill", "SKILL.md");
-const DEFAULT_SKILL_DIR = join(homedir(), ".zcode", "skills");
+
+// Without --skill-dir, the skill goes to every host this machine has. Codex
+// reads the shared ~/.agents/skills, which is also the fallback for no host.
+function defaultSkillDirs() {
+  const has = (name) => existsSync(join(homedir(), name));
+  const names = [".claude", ".zcode"].filter(has);
+  if (has(".agents") || has(".codex") || !names.length) names.push(".agents");
+  return names.map((name) => join(homedir(), name, "skills"));
+}
 
 const CLI_COMMAND = `node "${join(ROOT, "src", "cli.js")}"`;
 const GUARD_MATCHER = "Edit|Write|MultiEdit|NotebookEdit|apply_patch";
@@ -1135,18 +1143,21 @@ function cmdHost(args) {
   }
 
   if (!args.skipSkill) {
-    const skillDir = args.skillDir ? resolve(args.skillDir) : DEFAULT_SKILL_DIR;
-    try {
-      const state = installHostSkill(skillDir, Boolean(args.force));
-      if (state === "installed") console.log(`Installed global dirf skill at ${join(skillDir, "dirf", "SKILL.md")}.`);
-      else if (state === "unchanged") console.log(`Global dirf skill already up to date at ${join(skillDir, "dirf", "SKILL.md")}.`);
-      else console.error(`Not overwriting ${join(skillDir, "dirf", "SKILL.md")} — local edits present. Use --force to replace.`);
-      const alternate = join(homedir(), ".agents", "skills");
-      if (existsSync(alternate) && alternate !== skillDir) console.log(`Note: host also reads ${alternate} — install there too with --skill-dir if your CLI loads both.`);
-    } catch (error) {
-      console.error(`Skill install failed: ${error.message}`);
-      process.exitCode = 1;
+    const skillDirs = args.skillDir ? [resolve(args.skillDir)] : defaultSkillDirs();
+    for (const skillDir of skillDirs) {
+      const path = join(skillDir, "dirf", "SKILL.md");
+      try {
+        const state = installHostSkill(skillDir, Boolean(args.force));
+        if (state === "installed") console.log(`Installed global dirf skill at ${path}.`);
+        else if (state === "unchanged") console.log(`Global dirf skill already up to date at ${path}.`);
+        else console.error(`Not overwriting ${path} — local edits present. Use --force to replace.`);
+      } catch (error) {
+        console.error(`Skill install failed at ${path}: ${error.message}`);
+        process.exitCode = 1;
+      }
     }
+    const alternate = join(homedir(), ".agents", "skills");
+    if (existsSync(alternate) && !skillDirs.includes(alternate)) console.log(`Note: host also reads ${alternate} — install there too with --skill-dir if your CLI loads both.`);
   }
 }
 

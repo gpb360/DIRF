@@ -45,8 +45,10 @@ surfaces make discovery automatic, in order of strength:
    and the `resume`/handoff commands. Append-only and idempotent — existing
    content is never rewritten.
 3. **Global `dirf` skill.** `dirf host setup` also installs a machine-wide
-   `dirf` skill (default `~/.zcode/skills/dirf/SKILL.md`) any agent can invoke
-   from any repo; it teaches the same bootstrap in five lines.
+   `dirf` skill any agent can invoke from any repo; it teaches the same
+   bootstrap in five lines. By default it goes to each host on the machine:
+   `~/.claude/skills`, `~/.zcode/skills`, and `~/.agents/skills` (for Codex, or
+   when no host folder exists). `--skill-dir DIR` installs to that folder only.
 
 `dirf host hook-snippet` prints the hook JSON without touching anything, and
 `dirf state which` prints the canonical handoff path alongside the slug and

@@ -158,3 +158,20 @@ test("dirf host setup installs the global dirf skill idempotently and protects l
   run(["host", "setup", "--skill-dir", skills, "--skip-hook", "--force"], { DIRF_HOME: home });
   assert.match(readFileSync(path, "utf8"), /^---\s*\nname: dirf/m, "--force replaces the edited file");
 });
+
+test("dirf host setup installs the skill for the hosts that exist, not always ZCode", () => {
+  const cases = [
+    [[], [".agents"]],
+    [[".claude"], [".claude"]],
+    [[".codex"], [".agents"]],
+    [[".claude", ".zcode", ".agents"], [".claude", ".zcode", ".agents"]],
+  ];
+  for (const [hosts, expected] of cases) {
+    const home = freshHome();
+    for (const host of hosts) mkdirSync(join(home, host));
+    const result = run(["host", "setup", "--skip-hook"], { DIRF_HOME: join(home, ".dirf"), HOME: home, USERPROFILE: home });
+    assert.equal(result.status, 0, result.combined);
+    const installed = [".claude", ".zcode", ".agents", ".codex"].filter((host) => existsSync(join(home, host, "skills", "dirf", "SKILL.md")));
+    assert.deepEqual(installed, expected, `hosts present: ${hosts.join(", ") || "none"}`);
+  }
+});
