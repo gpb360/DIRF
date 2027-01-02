@@ -148,3 +148,14 @@ test("local evidence never overrides hosted failures, pending checks or unresolv
     assert.throws(f.ready, /live pull-request/);
   }
 });
+
+test("a merged PR still verifies after its local report is deleted", (t) => {
+  const f = fixture(t), merge = "c".repeat(40), openOutput = f.io.gitOutput;
+  f.io.gitOutput = (args) => {
+    if (args[0] !== "ls-remote" || args.includes("--exit-code")) return openOutput(args);
+    return args[2].endsWith("/merge") ? "" : `${merge}\trefs/heads/main`;
+  };
+  f.io.pullRequest = () => ({ state: "MERGED", mergedAt: "2026-01-02T00:00:00Z", mergeCommit: { oid: merge }, headRefOid: head, baseRefOid: "a".repeat(40), baseRefName: "main" });
+  rmSync(join(f.root, "report.json"));
+  assert.match(f.ready(), /^Verified: the review matches merged PR #105/);
+});

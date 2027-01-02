@@ -128,9 +128,16 @@ explain the authorized scope. This opt-in does not change the default hosted gat
 
 Paths resolve from the target checkout root. The report must stay inside that
 checkout, including symlink targets. DIRF reads the manifest from Git at
-`target.base_sha`, so a pull request cannot change the checks that qualify it.
-Merge a new or changed manifest before a review relies on it. The manifest maps suite names to ordered arrays of command
-argument arrays. DIRF never executes these commands.
+`target.base_sha`, so a pull request cannot change the list of commands. Merge a
+new or changed manifest before a review relies on it. The manifest maps suite
+names to ordered arrays of command argument arrays. DIRF never executes these
+commands.
+
+Only the command list is fixed. A pull request can still change what a command
+does, for example a `package.json` script or a test file. It can also stop hosted
+checks from running, for example with a workflow edit or `[skip ci]`. The
+reviewer must examine changes to scripts, test configuration, and CI files, and
+find out why an expected hosted check is absent.
 
 The report must contain `commit`, an empty `workingTree`, `passed: true`, valid
 `startedAt` and `completedAt` timestamps, and exactly the selected `suites`.
@@ -140,7 +147,7 @@ The report hash and commit must match the review. Missing, changed, failed, or
 incomplete evidence blocks readiness.
 
 `validate` and `render` validate artifact structure. Only `ready` reads the local
-report and verifies live GitHub state. Existing hosted checks and commit statuses
+report and verifies live GitHub state, and only while the pull request is open. Existing hosted checks and commit statuses
 must still pass. Local evidence replaces hosted checks only when the commit has
 no check runs and no workflow runs; skipped or waiting runs block readiness. Review threads, clean checkout, PR head, base, and merge checks
 remain required. Readiness names selected and excluded suites. A passing local

@@ -44,7 +44,7 @@ export function verifyLocalChecks(review, gitOutput) {
     if (report.commit !== review.target.head_sha || report.workingTree !== "" || report.passed !== true
       || !Number.isFinite(started) || !Number.isFinite(completed) || completed < started || completed > Date.now()
       || !Array.isArray(report.suites)) throw new Error("Local report must be complete, passing, and clean at the reviewed commit.");
-    // Read the base commit: a pull request must not define the checks that qualify it.
+    // Read the base commit: a pull request must not define the command list that qualifies it.
     const manifest = JSON.parse(gitOutput(["show", `${review.target.base_sha}:${config.manifest.replaceAll("\\", "/")}`]));
     if (!object(manifest)) throw new Error("Local suite manifest must be an object tracked at the review base.");
     if (!Object.keys(manifest).every(suiteName)) throw new Error("Local suite manifest contains an invalid suite name.");

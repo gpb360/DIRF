@@ -895,7 +895,8 @@ function currentGitContext(review, io = {}) {
   if (prState === "open") {
     try { changedFiles = readChangedFiles(base, currentHead, { output }); } catch { /* reported below */ }
   }
-  const localChecks = verifyLocalChecks(review, output);
+  // A merged PR is proved by its merge commit; its local report may be gone.
+  const localChecks = prState === "open" ? verifyLocalChecks(review, output) : {};
   return {
     current_head: currentHead,
     remote_pr_head: remotePrHead,
